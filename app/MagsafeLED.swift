@@ -40,6 +40,8 @@ final class LEDModel: ObservableObject {
     @Published private(set) var style = LEDStyle.dark
     /// Color style only: LED off while Claude is not open.
     @Published private(set) var offWhenClosed = false
+    /// Color style only: plays the melody between orange and green.
+    @Published private(set) var playsMelody = false
     @Published private(set) var installing = false
     @Published private(set) var opensAtLogin = false
     /// On: no Dock icon, the app stays in the menu bar. Off: an ordinary window app.
@@ -64,21 +66,25 @@ final class LEDModel: ObservableObject {
             needsUpdate = !FileManager.default.contentsEqual(atPath: bundled, andPath: servicePath)
         }
         style = LEDStyle(fileContents: state ?? "")
-        offWhenClosed = state?.dropFirst().first == "o"
+        let options = (state ?? "").dropFirst().prefix { "om".contains($0) }
+        offWhenClosed = options.contains("o")
+        playsMelody = options.contains("m")
         opensAtLogin = SMAppService.mainApp.status == .enabled
     }
 
-    func setStyle(_ style: LEDStyle) { save(style, offWhenClosed: offWhenClosed) }
+    func setStyle(_ style: LEDStyle) { save(style, offWhenClosed: offWhenClosed, playsMelody: playsMelody) }
 
-    func setOffWhenClosed(_ on: Bool) { save(style, offWhenClosed: on) }
+    func setOffWhenClosed(_ on: Bool) { save(style, offWhenClosed: on, playsMelody: playsMelody) }
 
-    private func save(_ style: LEDStyle, offWhenClosed: Bool) {
+    func setPlaysMelody(_ on: Bool) { save(style, offWhenClosed: offWhenClosed, playsMelody: on) }
+
+    private func save(_ style: LEDStyle, offWhenClosed: Bool, playsMelody: Bool) {
         error = nil
         do {
             // Written in place: the folder belongs to root, and the service may read at any moment.
             let file = try FileHandle(forWritingTo: URL(fileURLWithPath: statePath))
             defer { try? file.close() }
-            let data = Data("\(style.rawValue)\(offWhenClosed ? "o" : "")\n".utf8)
+            let data = Data("\(style.rawValue)\(offWhenClosed ? "o" : "")\(playsMelody ? "m" : "")\n".utf8)
             try file.write(contentsOf: data)
             try file.truncate(atOffset: UInt64(data.count))
             notify_post(blinkStopNotification)
@@ -140,12 +146,16 @@ struct PanelView: View {
             if model.installed {
                 VStack(alignment: .leading, spacing: 6) {
                     styleButton(.color)
-                    Toggle("Turn off when Claude is not open", isOn: Binding(
-                        get: { model.offWhenClosed }, set: { model.setOffWhenClosed($0) }))
-                        .toggleStyle(.checkbox)
-                        .padding(.leading, 20)
-                        .padding(.bottom, 6)
-                        .disabled(model.style != .color)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Toggle("Play a short light melody when finished", isOn: Binding(
+                            get: { model.playsMelody }, set: { model.setPlaysMelody($0) }))
+                        Toggle("Turn off when Claude is not open", isOn: Binding(
+                            get: { model.offWhenClosed }, set: { model.setOffWhenClosed($0) }))
+                    }
+                    .toggleStyle(.checkbox)
+                    .padding(.leading, 20)
+                    .padding(.bottom, 6)
+                    .disabled(model.style != .color)
                     styleButton(.dark)
                 }
                 .disabled(model.needsUpdate)
@@ -183,7 +193,7 @@ struct PanelView: View {
         .frame(width: 320)
     }
 
-    /// One radio button. A single picker for both styles would leave no place for the checkbox between them.
+    /// One radio button. A single picker for both styles would leave no place for the checkboxes between them.
     private func styleButton(_ style: LEDStyle) -> some View {
         Picker("MagSafe LED", selection: Binding<LEDStyle?>(
             get: { model.style == style ? style : nil }, set: { if let new = $0 { model.setStyle(new) } })) {

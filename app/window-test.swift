@@ -7,6 +7,29 @@ extension AppDelegate {
         print(ok ? "ok   " : "FAIL ", "window: \(name)")
     }
 
+    private func check(_ name: String, stateFile expected: String) {
+        let found = (try? String(contentsOfFile: statePath, encoding: .utf8)) ?? "nothing"
+        print(found == expected + "\n" ? "ok   " : "FAIL ", "settings: \(name)")
+    }
+
+    private func testSettings() async {
+        model.setStyle(.color)
+        model.setPlaysMelody(true)
+        check("melody on", stateFile: "cm")
+        model.setOffWhenClosed(true)
+        check("both options on", stateFile: "com")
+        model.setStyle(.dark)
+        check("options are kept in Dark", stateFile: "dom")
+        model.setPlaysMelody(false)
+        check("melody off again", stateFile: "do")
+        // As the command-line tool does.
+        try? "cm\n".write(toFile: statePath, atomically: false, encoding: .utf8)
+        notify_post(changedNotification)
+        try? await Task.sleep(for: .seconds(0.5))
+        let ok = model.style == .color && model.playsMelody && !model.offWhenClosed
+        print(ok ? "ok   " : "FAIL ", "settings: follows changes from outside")
+    }
+
     func runWindowTest() {
         setvbuf(stdout, nil, _IONBF, 0)
         Task { @MainActor in
@@ -17,6 +40,7 @@ extension AppDelegate {
                 exit(0)
             }
             check("opens as an ordinary app", window: true, menuBar: false)
+            await testSettings()
             model.hidesInMenuBar = true
             await pause()
             check("stays open when hidden in the menu bar", window: true, menuBar: true)

@@ -17,10 +17,11 @@ Personal tool for one Mac: MacBook Air M4 (Mac16,13), macOS 27.3. No Xcode proje
 
 - Color forces green even while the battery charges. Apple's orange would look the same as "Claude is working".
 - Checkbox under Color, "Turn off when Claude is not open" (off by default): the LED is off instead of green while neither the Claude app nor `claude` in a terminal runs. A closed window does not count as quitting. A working session is always orange.
+- Checkbox under Color, "Play a short light melody when finished" (off by default, asked for by the user): a short melody (`MELODY_SHORT`, 4 flashes, about 2 s; the user found 10 s too long here) plays between orange and green. It plays only when the last working session finishes, not after an interruption. It starts with a pause, because the LED skips a color that follows another one directly.
 - Several sessions: Color stays orange while at least one works. Dark plays the melody after each one that finishes.
 - Interrupted, failed or closed session: Color returns to green, Dark does not play.
 - A new prompt stops the melody. A tool call in another session does not. Switching the style stops it too.
-- The melody is the `MELODY` string in `magsafe-led.c`: 43 characters of 230 ms, about 10 s, `G`, `O` or `.`. The user asked for a fast fairy lights effect in different colors, after trying a slower rhythmic one; the pattern is Claude's choice. The LED can only show green and orange, and it fades by itself. It needs about 215 ms for every change; commands sent during that time are lost, although `magsafe-led status` shows them. Measured on 120 fps videos: at 100 ms about half of the flashes were missing, at 200 ms the delay added up until one was lost. Green to orange without a pause at 200 ms showed only the greens. At 230 ms with pauses all 19 flashes came through. So keep the step above 215 ms and a pause between flashes. `test.sh` reads the pattern from the source. The code and the commands still say "blink".
+- The melody of Dark is the `MELODY` string in `magsafe-led.c`: 43 characters of 230 ms, about 10 s, `G`, `O` or `.`. The user asked for a fast fairy lights effect in different colors, after trying a slower rhythmic one; the pattern is Claude's choice. The LED can only show green and orange, and it fades by itself. It needs about 215 ms for every change; commands sent during that time are lost, although `magsafe-led status` shows them. Measured on 120 fps videos: at 100 ms about half of the flashes were missing, at 200 ms the delay added up until one was lost. Green to orange without a pause at 200 ms showed only the greens. At 230 ms with pauses all 19 flashes came through. So keep the step above 215 ms and a pause between flashes. `test.sh` reads the pattern from the source. The code and the commands still say "blink".
 - There are only these two styles. The old on/off switch and the "no signal", "blink" and "status" styles were removed on purpose.
 
 ## App window
@@ -47,7 +48,7 @@ Personal tool for one Mac: MacBook Air M4 (Mac16,13), macOS 27.3. No Xcode proje
 | `app/local.magsafe-led.plist` | LaunchDaemon: starts at boot, restarts after a crash |
 | `app/install-service.sh` | Root installer, bundled in the app: `install-service.sh <user>` |
 | `install.sh` | Builds the app in `build/`, moves it to `/Applications`, opens it. No sudo |
-| `test.sh` | Logic tests with a simulated LED, and a test of the app window. No root, does not touch the real service, LED or settings. Five groups in parallel, about 15 s; one group: `./test.sh color` (or `dark`, `app`, `cli`, `window`). In `window` a test window and a bulb show up for a few seconds |
+| `test.sh` | Logic tests with a simulated LED, and a test of the app window. No root, does not touch the real service, LED or settings. Eight groups in parallel, about 15 s; one group: `./test.sh color` (or `melody`, `dark`, `sessions`, `system`, `app`, `cli`, `window`). Sleep, wake, cable and macOS changing the LED are simulated with signals and notifications. Not covered: the light itself, clicks on the checkboxes, installing the service, start at login. In `window` a test window and a bulb show up for a few seconds |
 | `app/window-test.swift` | Steps of the `window` group. `test.sh` adds it to a copy of `MagsafeLED.swift`; not part of the app |
 | `uninstall.sh` | Removes app and service (sudo). Does not remove the Claude Code hooks or the app's defaults |
 
@@ -70,7 +71,7 @@ Installed files:
 - `/Applications/MagSafe LED.app`
 - `/Library/PrivilegedHelperTools/magsafe-led`, linked from `/usr/local/bin/magsafe-led`
 - `/Library/LaunchDaemons/local.magsafe-led.plist`
-- `/Library/Application Support/MagsafeLED/state`: `c` (Color) or `d` (Dark), then `o` if the checkbox is on (kept while Dark is chosen). The file belongs to the user, so switching needs no password; its folder belongs to root, so write it in place, never atomically. The older format `0 2` is still understood.
+- `/Library/Application Support/MagsafeLED/state`: `c` (Color) or `d` (Dark), then the checkboxes that are on: `o` (off when Claude is not open), `m` (melody). They are kept while Dark is chosen. The file belongs to the user, so switching needs no password; its folder belongs to root, so write it in place, never atomically. The older format `0 2` is still understood.
 - `/var/log/magsafe-led.log`: errors only, normally empty
 
 ## Claude Code hooks
@@ -89,13 +90,14 @@ In `~/.claude/settings.json`, for all projects. Each one runs `/usr/local/bin/ma
 ## Working on it
 
 ```bash
-./test.sh       # once a change is settled, not while trying things out (asked for by the user)
+./test.sh       # only at the end, see below
 ./install.sh    # rebuild, install and reopen the app
 magsafe-led status                 # style and real LED value
 magsafe-led style color            # or: dark
 magsafe-led blink                  # play the melody
 ```
 
+- **Do not run tests during development, only at the end** (decided by the user): build and install, let the user try it, and run `./test.sh` once they say the change stays. Keep `test.sh` up to date along the way, and say that the tests have not run yet.
 - **`install.sh` does not update the running service.** If `magsafe-led.c` changed, the user has to click "Update Service" in the app window and type the password. Claude cannot do this: there is no passwordless sudo. The app offers the update when its bundled binary differs from the installed one.
 - Is the service current?
   ```bash

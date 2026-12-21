@@ -33,6 +33,8 @@ static const char MELODY[] =
     "G.G.O.O." // pairs
     "G.O.G.O.G.O." // even lights
     "G.O.GGGGGG."; // finale: a long green, done
+// For the color style: about 2 seconds with the pause before it, then the LED stays green.
+static const char MELODY_SHORT[] = "G.O.G.O.";
 
 enum { LED_SYSTEM = 0, LED_OFF = 1, LED_GREEN = 3, LED_ORANGE = 4 };
 enum { SMC_READ = 5, SMC_WRITE = 6, SMC_KEYINFO = 9 };
@@ -84,19 +86,29 @@ static bool led_write(uint8_t value) {
 // The state file starts with the letter of the chosen style:
 //   c (color): green, and orange while Claude works
 //   d (dark):  always off, plays MELODY when Claude has finished
-// An "o" after it means: in the color style, LED off while Claude is not open.
+// Letters after it are options of the color style:
+//   o: LED off while Claude is not open
+//   m: plays MELODY_SHORT between orange and green
 typedef enum { STYLE_COLOR = 'c', STYLE_DARK = 'd' } LEDStyle;
+typedef struct { LEDStyle style; bool off_when_closed, melody; } Settings;
 
-static LEDStyle style_read(bool *off_when_closed) {
-    char buf[3] = "";
+static Settings settings_read(void) {
+    char buf[4] = "";
     int fd = open(STATE_FILE, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
     if (fd >= 0) {
-        (void)!read(fd, buf, sizeof buf);
+        (void)!read(fd, buf, sizeof buf - 1);
         close(fd);
     }
-    if (off_when_closed) *off_when_closed = buf[1] == 'o';
-    if (buf[0] == STYLE_COLOR || buf[0] == STYLE_DARK) return (LEDStyle)buf[0];
-    return buf[2] == '2' ? STYLE_COLOR : STYLE_DARK; // format of earlier versions
+    Settings s = {.style = (LEDStyle)buf[0]};
+    if (s.style != STYLE_COLOR && s.style != STYLE_DARK) {
+        s.style = buf[2] == '2' ? STYLE_COLOR : STYLE_DARK; // format of earlier versions
+        return s;
+    }
+    for (char *p = buf + 1; *p == 'o' || *p == 'm'; p++) {
+        if (*p == 'o') s.off_when_closed = true;
+        else s.melody = true;
+    }
+    return s;
 }
 
 // RUN_DIR holds one file per working Claude session, its content is the pid of Claude.
@@ -146,10 +158,10 @@ static bool claude_open(void) {
 }
 
 static uint8_t wanted_led(void) {
-    bool off_when_closed;
-    if (style_read(&off_when_closed) == STYLE_DARK) return LED_OFF;
+    Settings s = settings_read();
+    if (s.style == STYLE_DARK) return LED_OFF;
     if (claude_working()) return LED_ORANGE;
-    return off_when_closed && !claude_open() ? LED_OFF : LED_GREEN;
+    return s.off_when_closed && !claude_open() ? LED_OFF : LED_GREEN;
 }
 
 static int applied = -1; // last value written by apply()
@@ -175,10 +187,16 @@ static void blink_stop(void) {
 
 static void blink(void) {
     blink_stop(); // a new signal starts over
-    __block const char *note = MELODY;
+    __block const char *note = settings_read().style == STYLE_COLOR ? MELODY_SHORT : MELODY;
+    __block bool pause = applied != LED_OFF; // the LED would skip a color that follows another one
     blink_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, DISPATCH_TIMER_STRICT, dispatch_get_main_queue());
     dispatch_source_set_timer(blink_timer, dispatch_time(DISPATCH_TIME_NOW, 0), MELODY_STEP_MS * NSEC_PER_MSEC, 0);
     dispatch_source_set_event_handler(blink_timer, ^{
+        if (pause) {
+            pause = false;
+            led_write(LED_OFF);
+            return;
+        }
         if (!*note) {
             blink_stop();
             return;
@@ -264,7 +282,7 @@ static int set_style(const char *name) {
         return 1;
     }
     int fd = open(STATE_FILE, O_WRONLY | O_NOFOLLOW);
-    // Only the first letter: what follows is the "off while Claude is not open" option.
+    // Only the first letter: what follows are the options of the color style.
     if (fd < 0 || write(fd, color ? "c" : "d", 1) != 1) {
         perror("cannot save the style (is the service installed?)");
         if (fd >= 0) close(fd);
@@ -323,7 +341,10 @@ static int claude_event(const char *event) {
         if (new_turn) notify_post(NOTIFY_BLINK_STOP); // the user is back, no need to blink on
     } else {
         unlink(path);
-        if (!strcmp(event, "claude-stop") && style_read(NULL) == STYLE_DARK) notify_post(NOTIFY_BLINK);
+        Settings s = settings_read();
+        // The color style stays orange until the last session is done.
+        bool melody = s.style == STYLE_DARK || (s.melody && !claude_working());
+        if (melody && !strcmp(event, "claude-stop")) notify_post(NOTIFY_BLINK);
     }
     notify_post(NOTIFY_CHANGED);
     return 0;
@@ -333,7 +354,7 @@ static int print_status(void) {
     int v = led_read();
     const char *name = v == LED_SYSTEM ? "controlled by macOS" : v == LED_OFF ? "off"
                      : v == LED_GREEN ? "green" : v == LED_ORANGE ? "orange" : "other";
-    printf("style: %s\nLED:   %s (%d)\n", style_read(NULL) == STYLE_COLOR ? "color" : "dark", name, v);
+    printf("style: %s\nLED:   %s (%d)\n", settings_read().style == STYLE_COLOR ? "color" : "dark", name, v);
     return v < 0;
 }
 

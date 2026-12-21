@@ -7,7 +7,7 @@ A small macOS app that controls the MagSafe connector LED and uses it to show wh
 | **Color** | green | orange | green again |
 | **Dark** | off | off | plays a 10-second light melody in green and orange, then off |
 
-With Color, the LED can also turn off while Claude is not open.
+With Color, the LED can also play a 2-second melody before it turns green again, and turn off while Claude is not open.
 
 While the service runs, the LED no longer shows the charging state: Color stays green even while the battery charges.
 

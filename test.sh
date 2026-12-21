@@ -3,12 +3,12 @@
 # builds magsafe-led.c with simulated LED access, its own paths and notification names.
 # The window group tests the app itself in the same way; its window shows up for a few seconds.
 # The groups run at the same time, each with its own service. Takes about 15 seconds.
-# One group: ./test.sh color|dark|app|cli|window
+# One group: ./test.sh color|melody|dark|sessions|system|app|cli|window
 set -euo pipefail
 cd "$(dirname "$0")"
 if [ $# -eq 0 ]; then
     PIDS=
-    for group in color dark app cli window; do ./test.sh $group & PIDS="$PIDS $!"; done
+    for group in color melody dark sessions system app cli window; do ./test.sh $group & PIDS="$PIDS $!"; done
     FAILED=0
     for pid in $PIDS; do wait "$pid" || FAILED=1; done
     exit $FAILED
@@ -47,8 +47,8 @@ PY
     "$T/one/$BIN" start-in-menu-bar >> "$T/log" 2>> "$T/errors" || CODE=$?
     cat "$T/log"
     defaults delete $ID >/dev/null 2>&1 || true
-    # All 8 checks have to be there: a crash in the middle is a failure too.
-    [ $CODE -eq 0 ] && [ "$(grep -c '^ok' "$T/log")" -eq 8 ] && ! grep -q '^FAIL' "$T/log" || { cat "$T/errors"; echo "FAIL  window group (exit code $CODE)"; exit 1; }
+    # All 13 checks have to be there: a crash in the middle is a failure too.
+    [ $CODE -eq 0 ] && [ "$(grep -c '^ok' "$T/log")" -eq 13 ] && ! grep -q '^FAIL' "$T/log" || { cat "$T/errors"; echo "FAIL  window group (exit code $CODE)"; exit 1; }
     echo "ok    window: closing it quits the app"
     exit 0
 fi
@@ -72,6 +72,19 @@ def stub(pattern, code):
     global s
     s, n = re.subn(pattern + r' \{.*?\n\}', lambda _: code, s, flags=re.S)
     assert n == 1, pattern
+swap('"com.apple.system.powersources', f'"test-{group}.power')
+# Signals stand in for sleep, wake and macOS changing the LED.
+swap('    watch_signal(SIGINT);\n', '''    watch_signal(SIGINT);
+    void (^on)(int, dispatch_block_t) = ^(int sig, dispatch_block_t block) {
+        signal(sig, SIG_IGN);
+        dispatch_source_t s = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, sig, 0, q);
+        dispatch_source_set_event_handler(s, block);
+        dispatch_resume(s);
+    };
+    on(SIGUSR1, ^{ on_power(NULL, 0, kIOMessageSystemWillSleep, NULL); });
+    on(SIGUSR2, ^{ on_power(NULL, 0, kIOMessageSystemHasPoweredOn, NULL); });
+    on(SIGHUP, ^{ fake = LED_SYSTEM; });
+''')
 stub(r'static int led_read\(void\)', 'static int fake; static int led_read(void) { return fake; }')
 stub(r'static bool led_write\(uint8_t value\)', 'static bool led_write(uint8_t value) { fake = value; fprintf(stderr, "%d\\n", value); return true; }')
 open(t + '/test.c', 'w').write(s)
@@ -98,7 +111,11 @@ check() {
 hook() { printf '{"session_id":"%s"}' "$2" | sh -c "'$T/led' claude-$1 || true"; }
 # The LED values of the melody in magsafe-led.c, repeats collapsed.
 melody() { sed -n 's/^    "\([GO.]*\)".*/\1/p' magsafe-led.c | fold -w 1 | tr 'GO.' '341' | uniq | tr '\n' ' ' | sed 's/ $//'; }
-finish_and_reply() { hook stop A; sleep 0.57; hook start A; } # the first green and orange fit in
+finish_and_reply() { hook stop "$1"; sleep "$2"; hook start "$1"; }
+finish_and_tool_call() { hook stop "$1"; sleep 0.1; hook start "$2"; }
+# is <name> <value> <expected value>
+is() { if [ "$2" = "$3" ]; then echo "ok    $1"; else echo "FAIL  $1: expected '$3', got '$2'"; FAILED=1; fi; }
+code() { local c=0; "$@" >/dev/null 2>&1 || c=$?; echo $c; }
 
 # A stand-in for Claude that quits after 5 s.
 fake_claude() {
@@ -120,16 +137,82 @@ color)
     wait $DEAD
     check "color: crashed session is dropped"  ""  3.5 sh -c "echo $DEAD > '$T/run/C'"
     [ ! -e "$T/run/C" ] || { echo "FAIL  crashed session file is still there"; FAILED=1; }
+    check "color: D starts"                    "4" 0.4 hook start D
+    check "color: D stops, option off"         "3" 0.4 hook stop D
+    ;;
+melody)
+    printf 'cm\n' > "$T/state"
+    check "melody option: A and B start"       "4" 0.4 sh -c "echo 0 > '$T/run/A'; echo 0 > '$T/run/B'; '$T/led' style color"
+    check "melody option: A stops, B works"    "4" 0.4 hook stop A
+    # A pause after orange, four flashes, then green stays on.
+    check "melody option: B stops"             "1 3 1 4 1 3 1 4 1 3" 2.6 hook stop B
+    check "melody option: C starts"            "4" 0.4 hook start C
+    check "melody option: C is interrupted"    "3" 0.4 hook end C
+    hook start C
+    sleep 0.3
+    check "melody option: new prompt stops it" "1 3 4" 0.4 finish_and_reply C 0.35
+    printf 'com\n' > "$T/state"
+    check "both options: ends dark"            "1 3 1 4 1 3 1 4 1" 2.6 hook stop C
+    "$T/led" style dark
+    "$T/led" style color
+    is "both options: kept by a style switch"  "$(cat "$T/state")" com
     ;;
 dark)
     check "switch to dark"                     "1" 0.4 "$T/led" style dark
     check "dark: start"                        "1" 0.4 hook start A
     check "dark: interrupted, no melody"       "1" 0.4 hook end A
     check "dark: stop plays the 10 s melody"  "$(melody)" 10.3 hook stop A
-    check "dark: new prompt stops the melody"  "3 1 4 1" 0.4 finish_and_reply
+    check "dark: new prompt stops the melody"  "3 1 4 1" 0.4 finish_and_reply A 0.57 # green and orange fit in
     hook stop A
     sleep 0.05 # still in the first green
     check "style switch stops the melody"      "3" 0.4 "$T/led" style color
+    ;;
+sessions)
+    "$T/led" style dark
+    hook start A
+    hook start B
+    sleep 0.3
+    # Waits that end between two steps of 230 ms.
+    check "dark: tool call of B, A's melody goes on" "3 1 4" 0.45 finish_and_tool_call A B
+    check "dark: B stops, melody starts over"  "1 3 1 4" 0.57 hook stop B
+    check "same style again stops it"          "1" 0.4 "$T/led" style dark
+    check "blink command plays it"             "3 1 4" 0.57 "$T/led" blink
+    "$T/led" style dark
+    # Session ids. Quotes inside a prompt are escaped in JSON.
+    printf '%s' '{"prompt":"\"session_id\":\"fake\"","session_id" : "real-1"}' | "$T/led" claude-start
+    is "session id is not taken from a prompt" "$(ls "$T/run")" real-1
+    is "session file holds a pid"              "$(grep -cE '^[0-9]+$' "$T/run/real-1")" 1
+    hook end real-1
+    hook start ../../state
+    is "bad session id becomes unknown"        "$(ls "$T/run")" unknown
+    echo '{}' | "$T/led" claude-end
+    is "missing session id becomes unknown"    "$(ls "$T/run")" ""
+    is "exit code: unknown command"            "$(code "$T/led" nonsense)" 2
+    is "exit code: unknown style"              "$(code "$T/led" style nonsense)" 1
+    is "status shows the style"                "$("$T/led" status | head -1)" "style: dark"
+    ;;
+system)
+    # The LED loses flashes when steps are too short or colors follow each other directly.
+    python3 - > "$T/fits" <<'PY'
+import re
+s = open('magsafe-led.c').read()
+step = int(re.search(r'MELODY_STEP_MS (\d+)', s)[1])
+notes = [''.join(re.findall(r'"([GO.]+)"', m)) for m in re.findall(r'char MELODY\w*\[\] =(.*?);', s, re.S)]
+print(len(notes) == 2 and step > 215 and all(n.endswith('.') and not re.search('GO|OG', n) for n in notes))
+PY
+    is "melodies fit the speed of the LED"     "$(cat "$T/fits")" True
+    CHANGED=test-system.magsafe-led.changed
+    check "old state format: dark"             "1" 0.4 sh -c "printf '0 1\n' > '$T/state'; notifyutil -p $CHANGED"
+    check "old state format: color"            "3" 0.4 sh -c "printf '0 2\n' > '$T/state'; notifyutil -p $CHANGED"
+    check "cable plugged in or out"            "3" 0.4 notifyutil -p test-system.power.source
+    check "charging state changed"             "3" 0.4 notifyutil -p test-system.power
+    check "macOS changed the LED"              "3" 4.6 kill -HUP $DAEMON
+    check "wake"                               "3" 0.4 kill -USR2 $DAEMON
+    "$T/led" style dark
+    hook stop A
+    sleep 0.05
+    check "sleep stops the melody"             "1" 0.5 kill -USR1 $DAEMON
+    check "service stops, macOS takes over"    "0" 0.4 kill -TERM $DAEMON
     ;;
 app)
     check "option: Claude is not open"         "1" 0.4 set_option
@@ -143,6 +226,6 @@ cli)
     [ "$(cat "$T/state")" = co ] || { echo "FAIL  switching the style lost the option"; FAILED=1; }
     check "option: CLI opens, then quits"      "3 1" 9.5 fake_claude "$T/fake-cli-cli/versions/1.2.3"
     ;;
-*)  echo "groups: color | dark | app | cli | window"; FAILED=1 ;;
+*)  echo "groups: color | melody | dark | sessions | system | app | cli | window"; FAILED=1 ;;
 esac
 exit $FAILED
