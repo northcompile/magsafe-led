@@ -4,6 +4,8 @@ import SwiftUI
 
 private let statePath = "/Library/Application Support/MagsafeLED/state"
 private let servicePath = "/Library/PrivilegedHelperTools/magsafe-led"
+private let sessionsPath = "/var/run/magsafe-led"
+private let claudeSettingsPath = NSHomeDirectory() + "/.claude/settings.json"
 private let changedNotification = "local.magsafe-led.changed"
 private let blinkStopNotification = "local.magsafe-led.blink-stop"
 private let menuBarKey = "hideInMenuBar"
@@ -42,6 +44,8 @@ final class LEDModel: ObservableObject {
     @Published private(set) var offWhenClosed = false
     /// Color style only: plays the melody between orange and green.
     @Published private(set) var playsMelody = false
+    /// All hooks are in the settings of Claude Code.
+    @Published private(set) var claudeConnected = false
     @Published private(set) var installing = false
     @Published private(set) var opensAtLogin = false
     /// On: no Dock icon, the app stays in the menu bar. Off: an ordinary window app.
@@ -49,6 +53,7 @@ final class LEDModel: ObservableObject {
         didSet { UserDefaults.standard.set(hidesInMenuBar, forKey: menuBarKey) }
     }
     @Published var error: String?
+    private let claudeHooks = ClaudeHooks(path: claudeSettingsPath)
 
     init() {
         refresh()
@@ -69,6 +74,7 @@ final class LEDModel: ObservableObject {
         let options = (state ?? "").dropFirst().prefix { "om".contains($0) }
         offWhenClosed = options.contains("o")
         playsMelody = options.contains("m")
+        claudeConnected = claudeHooks.isConnected
         opensAtLogin = SMAppService.mainApp.status == .enabled
     }
 
@@ -93,6 +99,26 @@ final class LEDModel: ObservableObject {
             self.error = "Could not save the setting: \(error.localizedDescription)"
         }
         refresh()
+    }
+
+    func setClaudeConnected(_ on: Bool) {
+        error = nil
+        do {
+            try claudeHooks.setConnected(on)
+            if !on { forgetSessions() }
+        } catch {
+            self.error = "Could not change ~/.claude/settings.json: \(error.localizedDescription)"
+        }
+        refresh()
+    }
+
+    /// Without hooks nothing reports the end of a session that works right now, and the LED would stay orange.
+    private func forgetSessions() {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: sessionsPath)) ?? []
+        for name in names where !name.hasPrefix(".") {
+            try? FileManager.default.removeItem(atPath: sessionsPath + "/" + name)
+        }
+        notify_post(changedNotification)
     }
 
     func setOpensAtLogin(_ on: Bool) {
@@ -167,6 +193,8 @@ struct PanelView: View {
                         .buttonStyle(.borderedProminent)
                         .disabled(model.installing)
                 }
+                Divider()
+                claudeSection
             } else {
                 Text("The background service has to be installed once. macOS will ask for your password.")
                     .font(.subheadline).foregroundStyle(.secondary)
@@ -191,6 +219,22 @@ struct PanelView: View {
         }
         .padding(20)
         .frame(width: 320)
+    }
+
+    @ViewBuilder
+    private var claudeSection: some View {
+        if model.claudeConnected {
+            HStack {
+                Text("Connected to Claude Code")
+                Spacer()
+                Button("Disconnect") { model.setClaudeConnected(false) }.controlSize(.small)
+            }
+        } else {
+            Text("To show what Claude is doing, the app adds hooks to ~/.claude/settings.json. It saves a copy of the file first.")
+                .font(.subheadline).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Connect Claude Code") { model.setClaudeConnected(true) }
+        }
     }
 
     /// One radio button. A single picker for both styles would leave no place for the checkboxes between them.

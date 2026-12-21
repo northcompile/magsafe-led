@@ -30,6 +30,107 @@ extension AppDelegate {
         print(ok ? "ok   " : "FAIL ", "settings: follows changes from outside")
     }
 
+    private func check(_ name: String, _ ok: Bool) { print(ok ? "ok   " : "FAIL ", "hooks: \(name)") }
+
+    private func testHooks() {
+        let files = FileManager.default
+        let backup = claudeSettingsPath + ".magsafe-led-backup"
+        func content(_ path: String = claudeSettingsPath) -> String {
+            (try? String(contentsOfFile: path, encoding: .utf8)) ?? "nothing"
+        }
+        func write(_ text: String) { try! text.write(toFile: claudeSettingsPath, atomically: false, encoding: .utf8) }
+
+        model.setClaudeConnected(true)
+        check("creates a missing file", model.claudeConnected && model.error == nil)
+        model.setClaudeConnected(false)
+        check("disconnect leaves nothing behind", !model.claudeConnected && content() == "{}\n")
+
+        // Order of the keys, other hooks and access rights have to survive.
+        let original = """
+        {
+          "theme": "auto",
+          "hooks": {
+            "Stop": [
+              {
+                "hooks": [
+                  {
+                    "type": "command",
+                    "command": "say done; /usr/local/bin/magsafe-led claude-stop"
+                  }
+                ]
+              }
+            ],
+            "Notification": []
+          },
+          "env": {
+            "B": "a/b",
+            "A": "é"
+          }
+        }
+
+        """
+        write(original)
+        try! files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: claudeSettingsPath)
+        model.setClaudeConnected(true)
+        let connected = content()
+        check("connects next to other hooks", model.claudeConnected && connected.contains("say done"))
+        check("saves a copy first", content(backup) == original)
+        let rights = try? files.attributesOfItem(atPath: claudeSettingsPath)[.posixPermissions] as? Int
+        check("keeps the access rights", rights == 0o600)
+        model.setClaudeConnected(true)
+        check("connecting twice adds nothing", content() == connected)
+
+        try! "1".write(toFile: sessionsPath + "/test-session", atomically: false, encoding: .utf8)
+        model.setClaudeConnected(false)
+        check("disconnect restores the file and forgets sessions",
+              content() == original && !files.fileExists(atPath: sessionsPath + "/test-session"))
+
+        // The user changes a setting while connected: the old copy must not come back.
+        model.setClaudeConnected(true)
+        write(content().replacingOccurrences(of: "\"auto\"", with: "\"dark\""))
+        model.setClaudeConnected(false)
+        check("disconnect keeps settings changed after connecting",
+              content() == original.replacingOccurrences(of: "\"auto\"", with: "\"dark\""))
+
+        // Another hook in the same group as ours, before and after it.
+        func group(_ commands: [String]) -> String {
+            let hooks = commands.map { """
+                      {
+                        "type": "command",
+                        "command": "\($0)"
+                      }
+            """ }.joined(separator: ",\n")
+            return """
+            {
+              "hooks": {
+                "Stop": [
+                  {
+                    "hooks": [
+            \(hooks)
+                    ]
+                  }
+                ]
+              }
+            }
+
+            """
+        }
+        let ours = "/usr/local/bin/magsafe-led claude-stop >/dev/null 2>&1 || true"
+        write(group(["say before", ours, "say after"]))
+        model.setClaudeConnected(true)
+        let sharedConnected = model.claudeConnected
+            && content().components(separatedBy: "claude-stop").count == 2
+        model.setClaudeConnected(false)
+        check("shared group: adds no second hook, removes only ours",
+              sharedConnected && content() == group(["say before", "say after"]))
+
+        write("{ broken")
+        model.setClaudeConnected(true)
+        check("does not touch a broken file", content() == "{ broken" && model.error != nil && !model.claudeConnected)
+        write("{}")
+        model.setClaudeConnected(false)
+    }
+
     func runWindowTest() {
         setvbuf(stdout, nil, _IONBF, 0)
         Task { @MainActor in
@@ -41,6 +142,7 @@ extension AppDelegate {
             }
             check("opens as an ordinary app", window: true, menuBar: false)
             await testSettings()
+            testHooks()
             model.hidesInMenuBar = true
             await pause()
             check("stays open when hidden in the menu bar", window: true, menuBar: true)

@@ -31,6 +31,8 @@ def swap(a, b):
     s = s.replace(a, b)
 swap('"local.magsafe-led.', '"test-window.magsafe-led.')
 swap('"/Library/Application Support/MagsafeLED/state"', f'"{t}/state"')
+swap('"/var/run/magsafe-led"', f'"{t}/run"')
+swap('NSHomeDirectory() + "/.claude/settings.json"', f'"{t}/claude/settings.json"')
 swap('        applyPlacement(inMenuBar: model.hidesInMenuBar)\n',
      '        applyPlacement(inMenuBar: model.hidesInMenuBar)\n        if CommandLine.arguments.count > 1 { runWindowTest() }\n')
 open(t + '/test.swift', 'w').write(s + open('app/window-test.swift').read())
@@ -38,7 +40,7 @@ PY
     BIN="Test.app/Contents/MacOS/MagsafeLED"
     mkdir -p "$T/one/Test.app/Contents/MacOS" "$T/two"
     sed "s/local.magsafe-led.app/$ID/" app/Info.plist > "$T/one/Test.app/Contents/Info.plist"
-    swiftc -parse-as-library -import-objc-header app/Bridging.h -target arm64-apple-macos14.0 "$T/test.swift" -o "$T/one/$BIN"
+    swiftc -parse-as-library -import-objc-header app/Bridging.h -target arm64-apple-macos14.0 "$T/test.swift" app/ClaudeHooks.swift -o "$T/one/$BIN"
     cp -R "$T/one/Test.app" "$T/two/"
     defaults delete $ID >/dev/null 2>&1 || true
     CODE=0
@@ -47,8 +49,8 @@ PY
     "$T/one/$BIN" start-in-menu-bar >> "$T/log" 2>> "$T/errors" || CODE=$?
     cat "$T/log"
     defaults delete $ID >/dev/null 2>&1 || true
-    # All 13 checks have to be there: a crash in the middle is a failure too.
-    [ $CODE -eq 0 ] && [ "$(grep -c '^ok' "$T/log")" -eq 13 ] && ! grep -q '^FAIL' "$T/log" || { cat "$T/errors"; echo "FAIL  window group (exit code $CODE)"; exit 1; }
+    # All 23 checks have to be there: a crash in the middle is a failure too.
+    [ $CODE -eq 0 ] && [ "$(grep -c '^ok' "$T/log")" -eq 23 ] && ! grep -q '^FAIL' "$T/log" || { cat "$T/errors"; echo "FAIL  window group (exit code $CODE)"; exit 1; }
     echo "ok    window: closing it quits the app"
     exit 0
 fi

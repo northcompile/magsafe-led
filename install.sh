@@ -10,7 +10,7 @@ rm -rf build
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 clang -O2 -Wall -Wextra -mmacosx-version-min=14.0 magsafe-led.c \
     -framework IOKit -framework CoreFoundation -o "$APP/Contents/Resources/magsafe-led"
-swiftc -O -parse-as-library -import-objc-header app/Bridging.h -target arm64-apple-macos14.0 app/MagsafeLED.swift -o "$APP/Contents/MacOS/MagsafeLED"
+swiftc -O -parse-as-library -import-objc-header app/Bridging.h -target arm64-apple-macos14.0 app/MagsafeLED.swift app/ClaudeHooks.swift -o "$APP/Contents/MacOS/MagsafeLED"
 cp app/Info.plist "$APP/Contents/"
 cp app/AppIcon.icns app/install-service.sh app/local.magsafe-led.plist "$APP/Contents/Resources/"
 codesign --force --sign - "$APP/Contents/Resources/magsafe-led"

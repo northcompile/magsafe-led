@@ -41,6 +41,7 @@ Personal tool for one Mac: MacBook Air M4 (Mac16,13), macOS 27.3. No Xcode proje
 |---|---|
 | `magsafe-led.c` | One binary: root daemon (`magsafe-led daemon`) and command-line tool |
 | `app/MagsafeLED.swift` | Window app (SwiftUI content, AppKit window and menu bar icon): style picker, install/update button, "Show in menu bar", "Open at login" |
+| `app/ClaudeHooks.swift` | Adds the hooks to `~/.claude/settings.json` and removes them, for the "Connect Claude Code" button |
 | `app/Bridging.h` | Gives Swift access to `notify.h` |
 | `app/Info.plist` | App bundle info. `LSUIElement` is on so the Dock icon never flashes when hidden; the app shows it itself |
 | `app/AppIcon.icns` | App icon, a generated file: do not edit by hand |
@@ -76,7 +77,7 @@ Installed files:
 
 ## Claude Code hooks
 
-In `~/.claude/settings.json`, for all projects. Each one runs `/usr/local/bin/magsafe-led claude-<event> >/dev/null 2>&1 || true`.
+In `~/.claude/settings.json`, for all projects. The app adds them with "Connect Claude Code" and removes them with "Disconnect" (asked for by the user, for people who install it from GitHub). Each one runs `/usr/local/bin/magsafe-led claude-<event> >/dev/null 2>&1 || true`.
 
 | Hook | Event |
 |---|---|
@@ -85,6 +86,10 @@ In `~/.claude/settings.json`, for all projects. Each one runs `/usr/local/bin/ma
 | `StopFailure`, `Interrupt`, `SessionEnd` | `end` |
 
 - Keep `|| true`. Exit code 2 from a hook blocks Claude, and the tool returns 2 for commands it does not know (for example when the installed service is older).
+- The app never changes the file without a click. It first saves the old one as `settings.json.magsafe-led-backup` (one copy, from before the last change) and does not touch a file it cannot parse. `CLAUDE_CONFIG_DIR` is not supported: an app does not see it.
+- `ClaudeHooks.swift` edits the JSON with JavaScriptCore, because `JSONSerialization` loses the order of the keys. The hook commands are there and in `README.md`: change both.
+- Only plain calls of `magsafe-led claude-...` are replaced or removed. "Connected" means that all six are there with exactly this command. After changing a command, the button shows "Connect" again and replaces the old ones.
+- Disconnecting also deletes the session files, otherwise the LED would stay orange if Claude works at that moment.
 - `PreToolUse` is there for turns that continue without a new prompt.
 
 ## Working on it

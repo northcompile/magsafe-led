@@ -27,7 +27,7 @@ There are no prebuilt downloads: you build everything from the source in this re
 - **Password dialog.** The app never sees your password. It runs [`app/install-service.sh`](app/install-service.sh) through the standard macOS administrator dialog (`osascript`).
 - **Claude Code hooks.** Claude Code passes each hook a JSON text that can include your prompt or tool input. The tool takes only `session_id` from it. It does not store or log anything else.
 - **Process list.** With "Turn off when Claude is not open" on, the service checks the paths of running processes to see whether Claude is one of them. The list is not stored.
-- **Claude settings.** The app does not touch `~/.claude/settings.json`. You add the hooks yourself.
+- **Claude settings.** The app changes `~/.claude/settings.json` only when you click "Connect Claude Code" or "Disconnect". It adds or removes its own hooks, leaves your other settings alone, and first saves a copy as `settings.json.magsafe-led-backup` in the same folder. The copy is from before the last change.
 
 Installed files:
 
@@ -40,6 +40,7 @@ Installed files:
 | `/Library/Application Support/MagsafeLED/state` | The chosen style |
 | `/var/run/magsafe-led/` | One small file per working session, cleared at boot |
 | `/var/log/magsafe-led.log` | Errors only |
+| `~/.claude/settings.json.magsafe-led-backup` | Copy of your Claude Code settings, only after you connect or disconnect |
 
 ## Requirements
 
@@ -49,14 +50,27 @@ Installed files:
 ## Install
 
 ```bash
+git clone https://github.com/northcompile/magsafe-led.git
+cd magsafe-led
 ./install.sh
 ```
 
-This builds the app, moves it to `/Applications` and opens it. Click the install button in the window to install the background service. macOS asks for your password.
+This builds the app, moves it to `/Applications` and opens it. Then, in the app window:
+
+1. Click "Install" to install the background service. macOS asks for your password.
+2. Click "Connect Claude Code" to let the LED show what Claude is doing.
+3. Choose Color or Dark.
 
 ## Connect Claude Code
 
-Add these hooks to `~/.claude/settings.json`. If the file already has a `hooks` section, merge them into it.
+"Connect Claude Code" in the app window adds the hooks to `~/.claude/settings.json`, next to any hooks you already have. "Disconnect" removes only the hooks of this app. The file is written with an indent of two spaces, and a file that is not valid JSON is left alone. If a Claude Code session that is already open does not change the LED, restart it.
+
+Skip this step if you only want to turn the LED off: choose Dark.
+
+<details>
+<summary>Add the hooks by hand</summary>
+
+If you use another settings folder (`CLAUDE_CONFIG_DIR`), add these hooks to `settings.json` there. If the file already has a `hooks` section, merge them into it.
 
 ```json
 {
@@ -71,6 +85,8 @@ Add these hooks to `~/.claude/settings.json`. If the file already has a `hooks` 
 }
 ```
 
+</details>
+
 ## Command line
 
 ```bash
@@ -81,13 +97,15 @@ magsafe-led blink         # play the light melody
 
 ## Uninstall
 
+First click "Disconnect" in the app, and turn off "Open at login" if you use it. Then run:
+
 ```bash
 ./uninstall.sh
 ```
 
-Turn off "Open at login" in the app first if you use it. The script removes the app and the service, and asks macOS to control the LED again. If the LED does not go back to normal, restart the Mac.
+The script removes the app and the service, and asks macOS to control the LED again. If the LED does not go back to normal, restart the Mac.
 
-Remove the hooks from `~/.claude/settings.json` yourself. The app's own preferences can be removed with `defaults delete local.magsafe-led.app`.
+If you did not click "Disconnect", remove the hooks from `~/.claude/settings.json` yourself. The script also leaves the copy of your Claude Code settings, `~/.claude/settings.json.magsafe-led-backup`. The app's own preferences can be removed with `defaults delete local.magsafe-led.app`.
 
 ## Development
 
