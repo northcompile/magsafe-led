@@ -14,6 +14,10 @@ While the service runs, the LED no longer shows the charging state: Color stays 
 > **Note:** This is a personal tool, tested on one Mac only: MacBook Air M4 with macOS 27.3.
 > It writes to an SMC key (`ACLC`) that Apple does not document, and its service runs as root. Use at your own risk.
 
+## How it works
+
+![Claude Code hooks call a small CLI, which tells a root service to set the MagSafe LED. With two sessions at once, Color mode stays orange until the last one is done, and Dark mode blinks green after each one finishes.](docs/how-it-works.png)
+
 ## What it does on your Mac
 
 There are no prebuilt downloads: you build everything from the source in this repository.
