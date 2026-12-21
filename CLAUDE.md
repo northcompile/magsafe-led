@@ -32,6 +32,7 @@ Personal tool for one Mac: MacBook Air M4 (Mac16,13), macOS 27.3. No Xcode proje
 - Opening the app again always shows the window, even if the bulb does not fit in the menu bar.
 - Only one copy runs: a second one from another folder shows the window of the first and quits.
 - The Quit button is always in the window, also when "Show in menu bar" is off (asked for by the user).
+- Quit (button, Cmd-Q, Dock) turns everything off until the app is opened again, like any Mac app (asked for by the user): macOS controls the LED, hooks do nothing. The root service stays loaded but idle, so that neither quitting nor opening needs a password. Closing the window keeps the LED working, also when that ends the app. So do logout, restart and shutdown (recognized by `kAEQuitReason`), a crash and `pkill`.
 - Icon (the user asked for the flat look of the connector in `docs/how-it-works.png`, but with a green glow): dark rounded tile, silver MagSafe connector, glowing green LED. It does not change with the style.
 - The setting is `hideInMenuBar` in the `local.magsafe-led.app` defaults.
 
@@ -72,7 +73,7 @@ Installed files:
 - `/Applications/MagSafe LED.app`
 - `/Library/PrivilegedHelperTools/magsafe-led`, linked from `/usr/local/bin/magsafe-led`
 - `/Library/LaunchDaemons/local.magsafe-led.plist`
-- `/Library/Application Support/MagsafeLED/state`: `c` (Color) or `d` (Dark), then the checkboxes that are on: `o` (off when Claude is not open), `m` (melody). They are kept while Dark is chosen. The file belongs to the user, so switching needs no password; its folder belongs to root, so write it in place, never atomically. The older format `0 2` is still understood.
+- `/Library/Application Support/MagsafeLED/state`: `c` (Color) or `d` (Dark), then the checkboxes that are on: `o` (off when Claude is not open), `m` (melody). They are kept while Dark is chosen. A `q` at the end means that the user quit the app: the service writes 0 once and then leaves the LED alone; the app removes the `q` when it opens. The file belongs to the user, so switching needs no password; its folder belongs to root, so write it in place, never atomically. The older format `0 2` is still understood.
 - `/var/log/magsafe-led.log`: errors only, normally empty
 
 ## Claude Code hooks
@@ -121,6 +122,7 @@ magsafe-led blink                  # play the melody
 
 ## Not checked yet
 
+- Whether the LED shows the charging state again right after Quit (value 0).
 - How the LED behaves with the lid closed and right after a reboot.
 - "Open at login" with the window app, in both modes. With "Show in menu bar" off the window is expected to open at every login, with it on only the bulb. The start at login was only simulated (`startedAtLogin`).
 

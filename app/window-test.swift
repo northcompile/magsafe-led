@@ -139,7 +139,20 @@ extension AppDelegate {
             await pause()
             if CommandLine.arguments[1] == "start-in-menu-bar" {
                 check("opened by the user in the menu bar", window: true, menuBar: true)
-                exit(0)
+                check("opening the app turns the LED control on", stateFile: "cm")
+                NSApp.terminate(nil)
+                return
+            }
+            if CommandLine.arguments[1] == "logout" {
+                // What macOS sends to every app when the user logs out.
+                let event = NSAppleEventDescriptor(
+                    eventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(kAEQuitApplication),
+                    targetDescriptor: .init(processIdentifier: getpid()),
+                    returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
+                event.setAttribute(.init(enumCode: OSType(kAELogOut)), forKeyword: AEKeyword(kAEQuitReason))
+                _ = try? event.sendEvent(options: .noReply, timeout: 1)
+                await pause()
+                exit(1)
             }
             check("opens as an ordinary app", window: true, menuBar: false)
             await testSettings()

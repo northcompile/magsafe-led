@@ -84,13 +84,21 @@ final class LEDModel: ObservableObject {
 
     func setPlaysMelody(_ on: Bool) { save(style, offWhenClosed: offWhenClosed, playsMelody: on) }
 
-    private func save(_ style: LEDStyle, offWhenClosed: Bool, playsMelody: Bool) {
+    /// Quitting the app gives the LED back to macOS, opening it takes the LED again. The other settings are kept.
+    func setActive(_ active: Bool) {
+        // Read again: the command-line tool may have changed the style.
+        refresh()
+        guard installed else { return }
+        save(style, offWhenClosed: offWhenClosed, playsMelody: playsMelody, active: active)
+    }
+
+    private func save(_ style: LEDStyle, offWhenClosed: Bool, playsMelody: Bool, active: Bool = true) {
         error = nil
         do {
             // Written in place: the folder belongs to root, and the service may read at any moment.
             let file = try FileHandle(forWritingTo: URL(fileURLWithPath: statePath))
             defer { try? file.close() }
-            let data = Data("\(style.rawValue)\(offWhenClosed ? "o" : "")\(playsMelody ? "m" : "")\n".utf8)
+            let data = Data("\(style.rawValue)\(offWhenClosed ? "o" : "")\(playsMelody ? "m" : "")\(active ? "" : "q")\n".utf8)
             try file.write(contentsOf: data)
             try file.truncate(atOffset: UInt64(data.count))
             notify_post(blinkStopNotification)
@@ -268,10 +276,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let model = LEDModel()
     private var window: NSWindow!
     private var statusItem: NSStatusItem?
+    private var closedByWindow = false
     private var subscriptions = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if handOverToRunningCopy() { return }
+        model.setActive(true)
         NSApp.mainMenu = makeMenu()
 
         window = NSWindow(contentViewController: NSHostingController(rootView: PanelView(model: model)))
@@ -317,7 +327,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// The service works on its own, so without a menu bar icon there is no reason to keep running.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        !model.hidesInMenuBar
+        closedByWindow = !model.hidesInMenuBar
+        return closedByWindow
+    }
+
+    /// Quit (button, Cmd-Q, Dock) turns everything off until the app is opened again.
+    /// Closing the window does not, and neither does a logout, restart or shutdown.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // macOS gives a reason only when the session ends.
+        let reason = NSAppleEventManager.shared().currentAppleEvent?
+            .attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))
+        if !closedByWindow && reason == nil { model.setActive(false) }
+        return .terminateNow
     }
 
     /// The app was opened again, or its Dock icon was clicked.

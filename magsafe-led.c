@@ -89,11 +89,12 @@ static bool led_write(uint8_t value) {
 // Letters after it are options of the color style:
 //   o: LED off while Claude is not open
 //   m: plays MELODY_SHORT between orange and green
+// The last letter can be q: the user quit the app, macOS controls the LED until the app opens again.
 typedef enum { STYLE_COLOR = 'c', STYLE_DARK = 'd' } LEDStyle;
-typedef struct { LEDStyle style; bool off_when_closed, melody; } Settings;
+typedef struct { LEDStyle style; bool off_when_closed, melody, quit; } Settings;
 
 static Settings settings_read(void) {
-    char buf[4] = "";
+    char buf[8] = "";
     int fd = open(STATE_FILE, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
     if (fd >= 0) {
         (void)!read(fd, buf, sizeof buf - 1);
@@ -104,9 +105,10 @@ static Settings settings_read(void) {
         s.style = buf[2] == '2' ? STYLE_COLOR : STYLE_DARK; // format of earlier versions
         return s;
     }
-    for (char *p = buf + 1; *p == 'o' || *p == 'm'; p++) {
+    for (char *p = buf + 1; *p == 'o' || *p == 'm' || *p == 'q'; p++) {
         if (*p == 'o') s.off_when_closed = true;
-        else s.melody = true;
+        else if (*p == 'm') s.melody = true;
+        else s.quit = true;
     }
     return s;
 }
@@ -175,6 +177,7 @@ static bool claude_open(void) {
 
 static uint8_t wanted_led(void) {
     Settings s = settings_read();
+    if (s.quit) return LED_SYSTEM;
     if (s.style == STYLE_DARK) return LED_OFF;
     if (claude_working()) return LED_ORANGE;
     return s.off_when_closed && !claude_open() ? LED_OFF : LED_GREEN;
@@ -187,6 +190,7 @@ static void apply(void) {
     static bool failed;
     if (blink_timer) return; // blink_stop() applies the style
     uint8_t value = wanted_led();
+    if (value == LED_SYSTEM && applied == LED_SYSTEM) return; // macOS has it, leave it alone
     bool ok = led_write(value);
     applied = ok ? value : -1;
     if (!ok && !failed) fprintf(stderr, "cannot write the LED key\n");
@@ -203,7 +207,9 @@ static void blink_stop(void) {
 
 static void blink(void) {
     blink_stop(); // a new signal starts over
-    __block const char *note = settings_read().style == STYLE_COLOR ? MELODY_SHORT : MELODY;
+    Settings s = settings_read();
+    if (s.quit) return;
+    __block const char *note = s.style == STYLE_COLOR ? MELODY_SHORT : MELODY;
     __block bool pause = applied != LED_OFF; // the LED would skip a color that follows another one
     blink_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, DISPATCH_TIMER_STRICT, dispatch_get_main_queue());
     dispatch_source_set_timer(blink_timer, dispatch_time(DISPATCH_TIME_NOW, 0), MELODY_STEP_MS * NSEC_PER_MSEC, 0);
@@ -283,7 +289,8 @@ static int run_daemon(void) {
     dispatch_source_set_event_handler(timer, ^{
         if (blink_timer) return;
         uint8_t value = wanted_led();
-        if (value != applied || led_read() != value) apply();
+        // While macOS controls the LED, the key may hold any value.
+        if (value != applied || (value != LED_SYSTEM && led_read() != value)) apply();
     });
     dispatch_resume(timer);
 
@@ -370,7 +377,9 @@ static int print_status(void) {
     int v = led_read();
     const char *name = v == LED_SYSTEM ? "controlled by macOS" : v == LED_OFF ? "off"
                      : v == LED_GREEN ? "green" : v == LED_ORANGE ? "orange" : "other";
-    printf("style: %s\nLED:   %s (%d)\n", settings_read().style == STYLE_COLOR ? "color" : "dark", name, v);
+    Settings s = settings_read();
+    printf("style: %s%s\nLED:   %s (%d)\n", s.style == STYLE_COLOR ? "color" : "dark",
+           s.quit ? " (not active until the app is opened)" : "", name, v);
     return v < 0;
 }
 

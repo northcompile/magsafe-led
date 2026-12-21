@@ -9,7 +9,9 @@ A small macOS app that controls the MagSafe connector LED and uses it to show wh
 
 With Color, the LED can also play a 2-second melody before it turns green again, and turn off while Claude is not open.
 
-While the service runs, the LED no longer shows the charging state: Color stays green even while the battery charges.
+While the app controls the LED, it no longer shows the charging state: Color stays green even while the battery charges.
+
+Closing the window keeps the LED working. Quit gives the LED back to macOS until you open the app again; the background service stays installed but does nothing.
 
 > **Note:** This is a personal tool, tested on one Mac only: MacBook Air M4 with macOS 27.3.
 > It writes to an SMC key (`ACLC`) that Apple does not document, and its service runs as root. Use at your own risk.

@@ -45,12 +45,18 @@ PY
     defaults delete $ID >/dev/null 2>&1 || true
     CODE=0
     "$T/one/$BIN" "$T/two/$BIN" > "$T/log" 2> "$T/errors" || CODE=$?
+    state() { if [ "$(cat "$T/state")" = "$2" ]; then echo "ok    $1" >> "$T/log"; else echo "FAIL  $1: state '$(cat "$T/state")', expected '$2'" >> "$T/log"; fi; }
+    state "window: closing it keeps the LED control on" cm
     defaults write $ID hideInMenuBar -bool true
+    echo cmq > "$T/state"
     "$T/one/$BIN" start-in-menu-bar >> "$T/log" 2>> "$T/errors" || CODE=$?
+    state "quit turns the LED control off" cmq
+    "$T/one/$BIN" logout >> "$T/log" 2>> "$T/errors" || CODE=$?
+    state "logout keeps the LED control on" cm
     cat "$T/log"
     defaults delete $ID >/dev/null 2>&1 || true
-    # All 23 checks have to be there: a crash in the middle is a failure too.
-    [ $CODE -eq 0 ] && [ "$(grep -c '^ok' "$T/log")" -eq 23 ] && ! grep -q '^FAIL' "$T/log" || { cat "$T/errors"; echo "FAIL  window group (exit code $CODE)"; exit 1; }
+    # All 27 checks have to be there: a crash in the middle is a failure too.
+    [ $CODE -eq 0 ] && [ "$(grep -c '^ok' "$T/log")" -eq 27 ] && ! grep -q '^FAIL' "$T/log" || { cat "$T/errors"; echo "FAIL  window group (exit code $CODE)"; exit 1; }
     echo "ok    window: closing it quits the app"
     exit 0
 fi
@@ -233,6 +239,11 @@ PY
     check "charging state changed"             "3" 0.4 notifyutil -p test-system.power
     check "macOS changed the LED"              "3" 4.6 kill -HUP $DAEMON
     check "wake"                               "3" 0.4 kill -USR2 $DAEMON
+    check "app quit: macOS takes over"         "0" 0.4 sh -c "printf 'comq\n' > '$T/state'; notifyutil -p $CHANGED"
+    check "app quit: Claude starts"            ""  0.4 hook start Q
+    check "app quit: no melody"                ""  0.6 hook stop Q
+    check "app quit: wake"                     ""  3.5 kill -USR2 $DAEMON
+    check "app opened again"                   "3" 0.4 sh -c "printf 'c\n' > '$T/state'; notifyutil -p $CHANGED"
     "$T/led" style dark
     hook stop A
     sleep 0.05
