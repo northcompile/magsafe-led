@@ -2,7 +2,7 @@
 # Tests the service logic without root and without touching the real LED or service:
 # builds magsafe-led.c with simulated LED access, its own paths and notification names.
 # The window group tests the app itself in the same way; its window shows up for a few seconds.
-# The groups run at the same time, each with its own service. Takes about 15 seconds.
+# The groups run at the same time, each with its own service. Takes about 30 seconds.
 # One group: ./test.sh color|melody|dark|sessions|system|app|cli|window
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -68,6 +68,7 @@ swap('"/Library/Application Support/MagsafeLED/state"', f'"{t}/state"')
 # Claude is usually open while this runs, so look for a stand-in instead.
 swap('"/claude/versions/"', f'"/fake-cli-{group}/versions/"')
 swap('+ 1, "claude")', f'+ 1, "test-fake-{group}")')
+swap('+ 1, "Claude")', f'+ 1, "Test-Fake-{group}")')
 def stub(pattern, code):
     global s
     s, n = re.subn(pattern + r' \{.*?\n\}', lambda _: code, s, flags=re.S)
@@ -117,12 +118,34 @@ finish_and_tool_call() { hook stop "$1"; sleep 0.1; hook start "$2"; }
 is() { if [ "$2" = "$3" ]; then echo "ok    $1"; else echo "FAIL  $1: expected '$3', got '$2'"; FAILED=1; fi; }
 code() { local c=0; "$@" >/dev/null 2>&1 || c=$?; echo $c; }
 
-# A stand-in for Claude that quits after 5 s.
+# fake_claude <path> <app|terminal|background|orphan> [seconds]: a stand-in for Claude, quits after 5 s.
+# background: a process without a terminal and its child with a virtual one.
+# orphan: has a virtual terminal, but the process that started it is gone.
 fake_claude() {
+    local seconds=${3:-5}
     mkdir -p "$(dirname "$1")"
-    echo 'int sleep(unsigned); int main(void) { sleep(5); }' | clang -x c - -o "$1"
-    "$1" &
+    [ -e "$1" ] || clang -x c - -o "$1" <<'C'
+#include <stdlib.h>
+#include <unistd.h>
+#include <util.h>
+int main(int argc, char **argv) {
+    int fd;
+    if (argc > 2) {
+        setsid();
+        if (forkpty(&fd, NULL, NULL, NULL) < 0) return 1;
+    }
+    sleep((unsigned)atoi(argv[1]));
 }
+C
+    case $2 in
+    app) "$1" "$seconds" & ;;
+    terminal) script -q /dev/null "$1" "$seconds" </dev/null >/dev/null & ;;
+    background) "$1" "$seconds" background & ;;
+    orphan) script -q /dev/null sh -c "('$1' $seconds &); sleep $seconds" </dev/null >/dev/null & ;;
+    esac
+}
+# The user quits Claude in the terminal, its background processes stay.
+quit_terminal_only() { fake_claude "$1" background 14; fake_claude "$1" terminal; }
 # The "o" option: off while Claude is not open. The service notices within 4 s.
 set_option() { printf 'co\n' > "$T/state"; "$T/led" style color; }
 
@@ -216,7 +239,7 @@ PY
     ;;
 app)
     check "option: Claude is not open"         "1" 0.4 set_option
-    check "option: app opens, then quits"      "3 1" 9.5 fake_claude "$T/Test-Fake-App"
+    check "option: app opens, then quits"      "3 1" 9.5 fake_claude "$T/Test-Fake-app" app
     ;;
 cli)
     check "option: session works"              "4" 0.4 sh -c "printf 'co\n' > '$T/state'; echo 0 > '$T/run/A'; '$T/led' style color"
@@ -224,7 +247,13 @@ cli)
     "$T/led" style dark
     "$T/led" style color
     [ "$(cat "$T/state")" = co ] || { echo "FAIL  switching the style lost the option"; FAILED=1; }
-    check "option: CLI opens, then quits"      "3 1" 9.5 fake_claude "$T/fake-cli-cli/versions/1.2.3"
+    check "option: CLI opens, then quits"      "3 1" 9.5 fake_claude "$T/fake-cli-cli/versions/1.2.3" terminal
+    CLI="$T/fake-cli-cli/versions/1.2.3"
+    check "option: orphaned CLI is ignored"    ""  5.5 fake_claude "$CLI" orphan
+    check "option: CLI quits, background stays" "3 1" 9.5 quit_terminal_only "$CLI"
+    is "background CLI was still running"      "$(pgrep -f "$CLI 14 background" | wc -l | tr -d ' ')" 2
+    check "option: background session works"   "4" 0.4 sh -c "echo 0 > '$T/run/A'; notifyutil -p test-cli.magsafe-led.changed"
+    check "option: background session ends"    "1" 0.4 hook end A
     ;;
 *)  echo "groups: color | melody | dark | sessions | system | app | cli | window"; FAILED=1 ;;
 esac

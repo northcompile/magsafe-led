@@ -134,13 +134,29 @@ static bool claude_working(void) {
     return working;
 }
 
-// The desktop app is .../MacOS/Claude, the Claude Code it bundles is .../MacOS/claude,
-// and the command-line tool is a link to .../claude/versions/<version>.
+// The desktop app is .../MacOS/Claude. The command-line tool is .../MacOS/claude
+// or a file in .../claude/versions/.
+static bool is_app(const char *path) {
+    const char *name = strrchr(path, '/');
+    return name && !strcmp(name + 1, "Claude");
+}
+
+static bool is_cli(const char *path) {
+    const char *name = strrchr(path, '/');
+    return (name && !strcmp(name + 1, "claude")) || strstr(path, "/claude/versions/");
+}
+
+// True for the desktop app and for a claude that the user opened in a terminal.
+// Claude Code leaves background processes behind for up to hours after it quits. They have
+// no terminal, or a virtual one and another claude as their parent (launchd if that one is gone).
 static bool is_claude(pid_t pid) {
     char path[PROC_PIDPATHINFO_MAXSIZE];
+    struct proc_bsdinfo info;
     if (pid <= 0 || proc_pidpath(pid, path, sizeof path) <= 0) return false;
-    const char *name = strrchr(path, '/');
-    return (name && !strcasecmp(name + 1, "claude")) || strstr(path, "/claude/versions/");
+    if (is_app(path)) return true;
+    if (!is_cli(path) || proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof info) != sizeof info) return false;
+    if (info.e_tdev == (uint32_t)-1 || info.pbi_ppid <= 1) return false;
+    return proc_pidpath((pid_t)info.pbi_ppid, path, sizeof path) <= 0 || !is_cli(path);
 }
 
 static bool claude_open(void) {

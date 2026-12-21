@@ -16,7 +16,7 @@ Personal tool for one Mac: MacBook Air M4 (Mac16,13), macOS 27.3. No Xcode proje
 | **Dark** | off | off | plays a light melody of green, orange and off for 10 s, then off |
 
 - Color forces green even while the battery charges. Apple's orange would look the same as "Claude is working".
-- Checkbox under Color, "Turn off when Claude is not open" (off by default): the LED is off instead of green while neither the Claude app nor `claude` in a terminal runs. A closed window does not count as quitting. A working session is always orange.
+- Checkbox under Color, "Turn off when Claude is not open" (off by default): the LED is off instead of green while neither the Claude app nor `claude` in a terminal runs. Background processes that Claude Code leaves behind do not count (asked for by the user). A closed window does not count as quitting. A working session is always orange.
 - Checkbox under Color, "Play a short light melody when finished" (off by default, asked for by the user): a short melody (`MELODY_SHORT`, 4 flashes, about 2 s; the user found 10 s too long here) plays between orange and green. It plays only when the last working session finishes, not after an interruption. It starts with a pause, because the LED skips a color that follows another one directly.
 - Several sessions: Color stays orange while at least one works. Dark plays the melody after each one that finishes.
 - Interrupted, failed or closed session: Color returns to green, Dark does not play.
@@ -48,7 +48,7 @@ Personal tool for one Mac: MacBook Air M4 (Mac16,13), macOS 27.3. No Xcode proje
 | `app/local.magsafe-led.plist` | LaunchDaemon: starts at boot, restarts after a crash |
 | `app/install-service.sh` | Root installer, bundled in the app: `install-service.sh <user>` |
 | `install.sh` | Builds the app in `build/`, moves it to `/Applications`, opens it. No sudo |
-| `test.sh` | Logic tests with a simulated LED, and a test of the app window. No root, does not touch the real service, LED or settings. Eight groups in parallel, about 15 s; one group: `./test.sh color` (or `melody`, `dark`, `sessions`, `system`, `app`, `cli`, `window`). Sleep, wake, cable and macOS changing the LED are simulated with signals and notifications. Not covered: the light itself, clicks on the checkboxes, installing the service, start at login. In `window` a test window and a bulb show up for a few seconds |
+| `test.sh` | Logic tests with a simulated LED, and a test of the app window. No root, does not touch the real service, LED or settings. Eight groups in parallel, about 30 s; one group: `./test.sh color` (or `melody`, `dark`, `sessions`, `system`, `app`, `cli`, `window`). Sleep, wake, cable and macOS changing the LED are simulated with signals and notifications. Not covered: the light itself, clicks on the checkboxes, installing the service, start at login. In `window` a test window and a bulb show up for a few seconds |
 | `app/window-test.swift` | Steps of the `window` group. `test.sh` adds it to a copy of `MagsafeLED.swift`; not part of the app |
 | `uninstall.sh` | Removes app and service (sudo). Does not remove the Claude Code hooks or the app's defaults |
 
@@ -62,7 +62,7 @@ app              -> state file + Darwin notification
 
 - **LED:** SMC key `ACLC`, one byte: 0 = macOS decides, 1 = off, 3 = green, 4 = orange. Anyone can read it, only root can write it. Undocumented by Apple. 1, 3 and 4 were confirmed on this Mac, 0 was not.
 - **Daemon:** applies the LED on notifications, power source changes, before sleep and on wake. Every 3 s it checks that macOS has not changed the LED and that working sessions are still alive. On SIGTERM it writes 0. It does not run during sleep.
-- **Is Claude open:** the daemon looks at the paths of all processes (`claude_open`): a program named `Claude` or `claude`, or one in `/claude/versions/` (the terminal tool is a link to a file named after its version). Only done when the checkbox is on and nothing works; noticed within about 4 s. An npm install of Claude Code runs as `node` and would not be found; this Mac has the native one.
+- **Is Claude open:** the daemon looks at the paths of all processes (`claude_open`): a program named `Claude` or `claude`, or one in `/claude/versions/` (the terminal tool is a link to a file named after its version). The terminal tool counts only with a controlling terminal and a parent that is neither `claude` nor launchd: `claude daemon`, its helpers and background sessions stay for up to hours after the user quits, some with a virtual terminal. Seen with 2.1.353, not documented by Anthropic, so an update can change it. Claude in an editor extension has no terminal and does not count. Only done when the checkbox is on and nothing works; noticed within about 4 s. An npm install of Claude Code runs as `node` and would not be found; this Mac has the native one.
 - **Notifications:** `local.magsafe-led.changed`, `.blink`, `.blink-stop`.
 - **Sessions:** `/var/run/magsafe-led/<session_id>` exists while a session works. It holds the pid of Claude, so a crashed Claude is noticed. macOS clears the folder at boot. The session id comes from the hook's JSON on stdin.
 
