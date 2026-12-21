@@ -96,8 +96,9 @@ check() {
     if [ "$got" = "$expected" ]; then echo "ok    $name"; else echo "FAIL  $name: expected '$expected', got '$got'"; FAILED=1; fi
 }
 hook() { printf '{"session_id":"%s"}' "$2" | sh -c "'$T/led' claude-$1 || true"; }
-blinks() { local s=; for _ in $(seq "$1"); do s="$s 3 1"; done; echo "${s# }"; }
-finish_and_reply() { hook stop A; sleep 0.42; hook start A; } # two blinks fit in
+# The LED values of the melody in magsafe-led.c, repeats collapsed.
+melody() { sed -n 's/^    "\([GO.]*\)".*/\1/p' magsafe-led.c | fold -w 1 | tr 'GO.' '341' | uniq | tr '\n' ' ' | sed 's/ $//'; }
+finish_and_reply() { hook stop A; sleep 0.57; hook start A; } # the first green and orange fit in
 
 # A stand-in for Claude that quits after 5 s.
 fake_claude() {
@@ -123,12 +124,12 @@ color)
 dark)
     check "switch to dark"                     "1" 0.4 "$T/led" style dark
     check "dark: start"                        "1" 0.4 hook start A
-    check "dark: interrupted, no blinking"     "1" 0.4 hook end A
-    check "dark: stop blinks 40 times in 10 s" "$(blinks 40)" 10.3 hook stop A
-    check "dark: new prompt stops blinking"    "3 1 3 1" 0.4 finish_and_reply
+    check "dark: interrupted, no melody"       "1" 0.4 hook end A
+    check "dark: stop plays the 10 s melody"  "$(melody)" 10.3 hook stop A
+    check "dark: new prompt stops the melody"  "3 1 4 1" 0.4 finish_and_reply
     hook stop A
-    sleep 0.2
-    check "style switch stops blinking"        "3" 0.4 "$T/led" style color
+    sleep 0.05 # still in the first green
+    check "style switch stops the melody"      "3" 0.4 "$T/led" style color
     ;;
 app)
     check "option: Claude is not open"         "1" 0.4 set_option

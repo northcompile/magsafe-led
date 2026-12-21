@@ -13,13 +13,14 @@ Personal tool for one Mac: MacBook Air M4 (Mac16,13), macOS 27.3. No Xcode proje
 | Style | Idle | Claude is working | Claude finished |
 |---|---|---|---|
 | **Color** | green | orange, steady | green again |
-| **Dark** | off | off | blinks green 4 times a second for 10 s, then off |
+| **Dark** | off | off | plays a light melody of green, orange and off for 10 s, then off |
 
 - Color forces green even while the battery charges. Apple's orange would look the same as "Claude is working".
 - Checkbox under Color, "Turn off when Claude is not open" (off by default): the LED is off instead of green while neither the Claude app nor `claude` in a terminal runs. A closed window does not count as quitting. A working session is always orange.
-- Several sessions: Color stays orange while at least one works. Dark blinks after each one that finishes.
-- Interrupted, failed or closed session: Color returns to green, Dark does not blink.
-- A new prompt stops the blinking. A tool call in another session does not. Switching the style stops it too.
+- Several sessions: Color stays orange while at least one works. Dark plays the melody after each one that finishes.
+- Interrupted, failed or closed session: Color returns to green, Dark does not play.
+- A new prompt stops the melody. A tool call in another session does not. Switching the style stops it too.
+- The melody is the `MELODY` string in `magsafe-led.c`: 43 characters of 230 ms, about 10 s, `G`, `O` or `.`. The user asked for a fast fairy lights effect in different colors, after trying a slower rhythmic one; the pattern is Claude's choice. The LED can only show green and orange, and it fades by itself. It needs about 215 ms for every change; commands sent during that time are lost, although `magsafe-led status` shows them. Measured on 120 fps videos: at 100 ms about half of the flashes were missing, at 200 ms the delay added up until one was lost. Green to orange without a pause at 200 ms showed only the greens. At 230 ms with pauses all 19 flashes came through. So keep the step above 215 ms and a pause between flashes. `test.sh` reads the pattern from the source. The code and the commands still say "blink".
 - There are only these two styles. The old on/off switch and the "no signal", "blink" and "status" styles were removed on purpose.
 
 ## App window
@@ -88,11 +89,11 @@ In `~/.claude/settings.json`, for all projects. Each one runs `/usr/local/bin/ma
 ## Working on it
 
 ```bash
-./test.sh       # after any change to magsafe-led.c or MagsafeLED.swift
+./test.sh       # once a change is settled, not while trying things out (asked for by the user)
 ./install.sh    # rebuild, install and reopen the app
 magsafe-led status                 # style and real LED value
 magsafe-led style color            # or: dark
-magsafe-led blink                  # test the blinking
+magsafe-led blink                  # play the melody
 ```
 
 - **`install.sh` does not update the running service.** If `magsafe-led.c` changed, the user has to click "Update Service" in the app window and type the password. Claude cannot do this: there is no passwordless sudo. The app offers the update when its bundled binary differs from the installed one.
@@ -115,7 +116,6 @@ magsafe-led blink                  # test the blinking
 
 - How the LED behaves with the lid closed and right after a reboot.
 - "Open at login" with the window app, in both modes. With "Show in menu bar" off the window is expected to open at every login, with it on only the bulb. The start at login was only simulated (`startedAtLogin`).
-- Whether 4 blinks a second look distinct on the real LED or blur together. If they blur, lower the rate with `BLINK_COUNT` and `BLINK_HALF_MS`, and update `test.sh` and the text in the app.
 
 ## Ideas the user has seen but not asked for
 

@@ -22,9 +22,17 @@
 #define NOTIFY_BLINK "local.magsafe-led.blink"
 #define NOTIFY_BLINK_STOP "local.magsafe-led.blink-stop"
 #define CHECK_SECONDS 3
-// 4 blinks per second for 10 seconds
-#define BLINK_COUNT 40
-#define BLINK_HALF_MS 125
+// The light melody for "Claude has finished": a fast string of fairy lights.
+// One character is 230 ms, 10 seconds in all: G = green, O = orange, . = off.
+// The LED needs about 215 ms for every change and ignores commands during that time
+// (measured on 120 fps videos), so faster steps lose flashes. It also skips
+// a color that follows another one without a pause.
+#define MELODY_STEP_MS 230
+static const char MELODY[] =
+    "G.O.G.O.G.O." // even lights
+    "G.G.O.O." // pairs
+    "G.O.G.O.G.O." // even lights
+    "G.O.GGGGGG."; // finale: a long green, done
 
 enum { LED_SYSTEM = 0, LED_OFF = 1, LED_GREEN = 3, LED_ORANGE = 4 };
 enum { SMC_READ = 5, SMC_WRITE = 6, SMC_KEYINFO = 9 };
@@ -75,7 +83,7 @@ static bool led_write(uint8_t value) {
 
 // The state file starts with the letter of the chosen style:
 //   c (color): green, and orange while Claude works
-//   d (dark):  always off, fast green blinking when Claude has finished
+//   d (dark):  always off, plays MELODY when Claude has finished
 // An "o" after it means: in the color style, LED off while Claude is not open.
 typedef enum { STYLE_COLOR = 'c', STYLE_DARK = 'd' } LEDStyle;
 
@@ -167,12 +175,16 @@ static void blink_stop(void) {
 
 static void blink(void) {
     blink_stop(); // a new signal starts over
-    __block int steps = 2 * BLINK_COUNT;
+    __block const char *note = MELODY;
     blink_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, DISPATCH_TIMER_STRICT, dispatch_get_main_queue());
-    dispatch_source_set_timer(blink_timer, dispatch_time(DISPATCH_TIME_NOW, 0), BLINK_HALF_MS * NSEC_PER_MSEC, 0);
+    dispatch_source_set_timer(blink_timer, dispatch_time(DISPATCH_TIME_NOW, 0), MELODY_STEP_MS * NSEC_PER_MSEC, 0);
     dispatch_source_set_event_handler(blink_timer, ^{
-        if (steps == 0) blink_stop();
-        else led_write(steps-- % 2 ? LED_OFF : LED_GREEN); // even steps first: green
+        if (!*note) {
+            blink_stop();
+            return;
+        }
+        led_write(*note == 'G' ? LED_GREEN : *note == 'O' ? LED_ORANGE : LED_OFF);
+        note++;
     });
     dispatch_resume(blink_timer);
 }

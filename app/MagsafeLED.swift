@@ -28,7 +28,7 @@ enum LEDStyle: String, CaseIterable {
     var detail: String {
         switch self {
         case .color: "Green.\nOrange while Claude is working."
-        case .dark: "Always off.\nBlinks green for 10 seconds when Claude finishes."
+        case .dark: "Always off.\nPlays a light melody when Claude finishes."
         }
     }
 }

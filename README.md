@@ -5,7 +5,7 @@ A small macOS app that controls the MagSafe connector LED and uses it to show wh
 | Style | Idle | Claude is working | Claude finished |
 |---|---|---|---|
 | **Color** | green | orange | green again |
-| **Dark** | off | off | blinks green for 10 seconds, then off |
+| **Dark** | off | off | plays a 10-second light melody in green and orange, then off |
 
 With Color, the LED can also turn off while Claude is not open.
 
@@ -16,7 +16,7 @@ While the service runs, the LED no longer shows the charging state: Color stays 
 
 ## How it works
 
-![Claude Code hooks call a small CLI, which tells a root service to set the MagSafe LED. With two sessions at once, Color mode stays orange until the last one is done, and Dark mode blinks green after each one finishes.](docs/how-it-works.png)
+![Claude Code hooks call a small CLI, which tells a root service to set the MagSafe LED. With two sessions at once, Color mode stays orange until the last one is done, and Dark mode flashes green and orange after each one finishes.](docs/how-it-works.png)
 
 ## What it does on your Mac
 
@@ -76,7 +76,7 @@ Add these hooks to `~/.claude/settings.json`. If the file already has a `hooks` 
 ```bash
 magsafe-led status        # style and real LED value
 magsafe-led style color   # or: dark
-magsafe-led blink         # test the blinking
+magsafe-led blink         # play the light melody
 ```
 
 ## Uninstall
