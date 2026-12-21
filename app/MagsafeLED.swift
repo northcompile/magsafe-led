@@ -108,7 +108,7 @@ final class LEDModel: ObservableObject {
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         process.arguments = [
             "-e", "on run argv",
-            "-e", "do shell script \"/bin/bash \" & quoted form of item 1 of argv & \" \" & quoted form of item 2 of argv with administrator privileges",
+            "-e", "do shell script \"/bin/bash \" & quoted form of item 1 of argv & \" \" & quoted form of item 2 of argv with prompt \"MagSafe LED wants to install its background service.\" with administrator privileges",
             "-e", "end run",
             script, NSUserName(),
         ]
