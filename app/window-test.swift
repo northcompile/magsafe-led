@@ -12,6 +12,10 @@ extension AppDelegate {
         Task { @MainActor in
             func pause() async { try? await Task.sleep(for: .seconds(0.7)) }
             await pause()
+            if CommandLine.arguments[1] == "start-in-menu-bar" {
+                check("opened by the user in the menu bar", window: true, menuBar: true)
+                exit(0)
+            }
             check("opens as an ordinary app", window: true, menuBar: false)
             model.hidesInMenuBar = true
             await pause()

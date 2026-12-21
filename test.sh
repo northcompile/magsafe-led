@@ -43,10 +43,12 @@ PY
     defaults delete $ID >/dev/null 2>&1 || true
     CODE=0
     "$T/one/$BIN" "$T/two/$BIN" > "$T/log" 2> "$T/errors" || CODE=$?
+    defaults write $ID hideInMenuBar -bool true
+    "$T/one/$BIN" start-in-menu-bar >> "$T/log" 2>> "$T/errors" || CODE=$?
     cat "$T/log"
     defaults delete $ID >/dev/null 2>&1 || true
-    # All 7 checks have to be there: a crash in the middle is a failure too.
-    [ $CODE -eq 0 ] && [ "$(grep -c '^ok' "$T/log")" -eq 7 ] && ! grep -q '^FAIL' "$T/log" || { cat "$T/errors"; echo "FAIL  window group (exit code $CODE)"; exit 1; }
+    # All 8 checks have to be there: a crash in the middle is a failure too.
+    [ $CODE -eq 0 ] && [ "$(grep -c '^ok' "$T/log")" -eq 8 ] && ! grep -q '^FAIL' "$T/log" || { cat "$T/errors"; echo "FAIL  window group (exit code $CODE)"; exit 1; }
     echo "ok    window: closing it quits the app"
     exit 0
 fi

@@ -25,8 +25,8 @@ Personal tool for one Mac: MacBook Air M4 (Mac16,13), macOS 27.3. No Xcode proje
 ## App window
 
 - The user asked for an ordinary window instead of a menu bar panel, with a switch to hide in the menu bar. The details below are Claude's choices.
-- "Hide in menu bar" off (default): Dock icon, no bulb. Closing the window quits the app; the service keeps working.
-- On: the Dock icon goes away and a bulb appears in the menu bar. The window stays open until the user closes it (asked for by the user); then the app keeps running, and clicking the bulb opens the same window. The app then starts without a window, unless the service has to be installed or updated.
+- "Show in menu bar" (called "Hide in menu bar" before; the user read that the wrong way round) off (default): Dock icon, no bulb. Closing the window quits the app; the service keeps working.
+- On: the Dock icon goes away and a bulb appears in the menu bar. The window stays open until the user closes it (asked for by the user); then the app keeps running, and clicking the bulb opens the same window. Opening the app always shows the window (asked for by the user). Only a start at login has no window, unless the service has to be installed or updated.
 - Opening the app again always shows the window, even if the bulb does not fit in the menu bar.
 - Only one copy runs: a second one from another folder shows the window of the first and quits.
 - The Quit button is in the window only when hidden in the menu bar. Otherwise close the window or press Cmd-Q.
@@ -38,7 +38,7 @@ Personal tool for one Mac: MacBook Air M4 (Mac16,13), macOS 27.3. No Xcode proje
 | File | What it is |
 |---|---|
 | `magsafe-led.c` | One binary: root daemon (`magsafe-led daemon`) and command-line tool |
-| `app/MagsafeLED.swift` | Window app (SwiftUI content, AppKit window and menu bar icon): style picker, install/update button, "Hide in menu bar", "Open at login" |
+| `app/MagsafeLED.swift` | Window app (SwiftUI content, AppKit window and menu bar icon): style picker, install/update button, "Show in menu bar", "Open at login" |
 | `app/Bridging.h` | Gives Swift access to `notify.h` |
 | `app/Info.plist` | App bundle info. `LSUIElement` is on so the Dock icon never flashes when hidden; the app shows it itself |
 | `app/AppIcon.icns` | App icon, a generated file: do not edit by hand |
@@ -114,7 +114,7 @@ magsafe-led blink                  # test the blinking
 ## Not checked yet
 
 - How the LED behaves with the lid closed and right after a reboot.
-- "Open at login" with the window app, in both modes. With "Hide in menu bar" off the window is expected to open at every login.
+- "Open at login" with the window app, in both modes. With "Show in menu bar" off the window is expected to open at every login, with it on only the bulb. The start at login was only simulated (`startedAtLogin`).
 - Whether 4 blinks a second look distinct on the real LED or blur together. If they blur, lower the rate with `BLINK_COUNT` and `BLINK_HALF_MS`, and update `test.sh` and the text in the app.
 
 ## Ideas the user has seen but not asked for

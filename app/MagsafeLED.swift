@@ -170,7 +170,7 @@ struct PanelView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Divider()
-            SwitchRow(title: "Hide in menu bar", isOn: $model.hidesInMenuBar)
+            SwitchRow(title: "Show in menu bar", isOn: $model.hidesInMenuBar)
             SwitchRow(title: "Open at login", isOn: Binding(
                 get: { model.opensAtLogin }, set: { model.setOpensAtLogin($0) }))
             // Without a Dock icon there is no other visible way to quit.
@@ -246,8 +246,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             .store(in: &subscriptions)
 
         applyPlacement(inMenuBar: model.hidesInMenuBar)
-        // In the menu bar start quietly, unless the service needs the user.
-        if !model.hidesInMenuBar || !model.installed || model.needsUpdate { showWindow() }
+        // Start without a window only at login in the menu bar, unless the service needs the user.
+        if !(model.hidesInMenuBar && startedAtLogin()) || !model.installed || model.needsUpdate { showWindow() }
+    }
+
+    /// macOS marks the "open application" event when it starts a login item. Valid only while the app finishes launching.
+    private func startedAtLogin() -> Bool {
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        return event?.eventID == AEEventID(kAEOpenApplication)
+            && event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
     }
 
     /// macOS allows two copies of the app in different folders to run at once, each with its own bulb.
@@ -298,6 +305,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
         window.deminiaturize(nil)
         window.makeKeyAndOrderFront(nil)
+        // macOS may refuse to activate the app; the window must not stay behind the others.
+        window.orderFrontRegardless()
     }
 
     private func makeMenu() -> NSMenu {
