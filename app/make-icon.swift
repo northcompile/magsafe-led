@@ -20,35 +20,39 @@ func withShadow(_ color: NSColor, blur: CGFloat, y: CGFloat, scale: CGFloat, _ d
     NSGraphicsContext.restoreGraphicsState()
 }
 
+func hex(_ value: Int, _ alpha: CGFloat = 1) -> NSColor {
+    NSColor(srgbRed: CGFloat(value >> 16 & 255) / 255, green: CGFloat(value >> 8 & 255) / 255, blue: CGFloat(value & 255) / 255, alpha: alpha)
+}
+
 /// Draws on a 1024 x 1024 canvas; the tile follows Apple's 824-point icon grid.
+/// Same flat look as the connector in docs/how-it-works.png.
 func drawIcon(scale: CGFloat) {
     let tile = rounded(NSRect(x: 100, y: 100, width: 824, height: 824), 186)
-    withShadow(gray(0, 0.3), blur: 20, y: -10, scale: scale) { gray(0.12).setFill(); tile.fill() }
-    NSGradient(starting: gray(0.10), ending: gray(0.27))!.draw(in: tile, angle: 90)
+    withShadow(gray(0, 0.3), blur: 20, y: -10, scale: scale) { hex(0x181B20).setFill(); tile.fill() }
+    NSGradient(starting: hex(0x14171B), ending: hex(0x22262D))!.draw(in: tile, angle: 90)
 
     NSGraphicsContext.saveGraphicsState()
     tile.addClip()
 
     // Cable, running off the bottom of the tile.
-    let cable = NSRect(x: 467, y: 60, width: 90, height: 360)
-    NSGradient(colors: [gray(0.62), gray(0.93), gray(0.62)])!.draw(in: cable, angle: 0)
-    let collar = rounded(NSRect(x: 437, y: 330, width: 150, height: 110), 30)
-    NSGradient(colors: [gray(0.55), gray(0.85), gray(0.55)])!.draw(in: collar, angle: 0)
+    hex(0xC9CED4).setFill()
+    NSRect(x: 482, y: 60, width: 60, height: 330).fill()
 
-    // Connector.
-    let body = rounded(NSRect(x: 212, y: 400, width: 600, height: 290), 100)
-    withShadow(gray(0, 0.55), blur: 40, y: -16, scale: scale) { gray(0.8).setFill(); body.fill() }
-    NSGradient(starting: gray(0.74), ending: gray(0.98))!.draw(in: body, angle: 90)
+    // Connector: a dark contact strip on top of a silver body.
+    let body = rounded(NSRect(x: 207, y: 372, width: 610, height: 354), 76)
+    NSGradient(colors: [hex(0x8D949C), hex(0xC3C8CE), hex(0xF1F3F5)])!.draw(in: body, angle: 90)
+    hex(0x5B626B).setFill()
+    rounded(NSRect(x: 294, y: 720, width: 436, height: 52), 17).fill()
 
-    // LED with its glow.
-    let center = NSPoint(x: 512, y: 545)
-    let green = NSColor(srgbRed: 0.16, green: 0.86, blue: 0.33, alpha: 1)
+    // LED with its glow, larger in small icons so that it stays visible.
+    let center = NSPoint(x: 512, y: 549)
+    let radius: CGFloat = scale < 0.1 ? 78 : 46
     body.addClip()
-    NSGradient(starting: green.withAlphaComponent(0.75), ending: green.withAlphaComponent(0))!
-        .draw(fromCenter: center, radius: 40, toCenter: center, radius: 170, options: [])
-    let led = NSBezierPath(ovalIn: NSRect(x: center.x - 68, y: center.y - 68, width: 136, height: 136))
-    NSGradient(starting: NSColor(srgbRed: 0.05, green: 0.72, blue: 0.24, alpha: 1),
-               ending: NSColor(srgbRed: 0.36, green: 0.96, blue: 0.48, alpha: 1))!.draw(in: led, angle: 90)
+    NSGradient(colors: [hex(0x1FCB5C, 0.95), hex(0x1FCB5C, 0.6), hex(0x1FCB5C, 0.18), hex(0x1FCB5C, 0)], atLocations: [0, 0.3, 0.65, 1],
+               colorSpace: .sRGB)!
+        .draw(fromCenter: center, radius: 0, toCenter: center, radius: radius * 3.6, options: [])
+    hex(0x12C250).setFill()
+    NSBezierPath(ovalIn: NSRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)).fill()
     NSGraphicsContext.restoreGraphicsState()
 }
 

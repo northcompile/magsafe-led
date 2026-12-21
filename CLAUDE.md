@@ -30,7 +30,7 @@ Personal tool for one Mac: MacBook Air M4 (Mac16,13), macOS 27.3. No Xcode proje
 - Opening the app again always shows the window, even if the bulb does not fit in the menu bar.
 - Only one copy runs: a second one from another folder shows the window of the first and quits.
 - The Quit button is in the window only when hidden in the menu bar. Otherwise close the window or press Cmd-Q.
-- Icon (the user asked for one in the style of the other Dock icons): dark rounded tile, silver MagSafe connector, glowing green LED. It does not change with the style.
+- Icon (the user asked for the flat look of the connector in `docs/how-it-works.png`, but with a green glow): dark rounded tile, silver MagSafe connector, glowing green LED. It does not change with the style.
 - The setting is `hideInMenuBar` in the `local.magsafe-led.app` defaults.
 
 ## Parts
