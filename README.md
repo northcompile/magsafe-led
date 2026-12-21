@@ -48,7 +48,7 @@ Installed files:
 ./install.sh
 ```
 
-This builds the app, copies it to `/Applications` and opens it. Click the install button in the window to install the background service. macOS asks for your password.
+This builds the app, moves it to `/Applications` and opens it. Click the install button in the window to install the background service. macOS asks for your password.
 
 ## Connect Claude Code
 
@@ -87,7 +87,7 @@ Remove the hooks from `~/.claude/settings.json` yourself. The app's own preferen
 
 ## Development
 
-Run `./test.sh` after any change to `magsafe-led.c`. It uses a simulated LED and needs no root. See [CLAUDE.md](CLAUDE.md) for how everything works.
+Run `./test.sh` after any change. It uses a simulated LED and needs no root. A test window shows up for a few seconds. See [CLAUDE.md](CLAUDE.md) for how everything works.
 
 ## License
 

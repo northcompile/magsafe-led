@@ -26,8 +26,9 @@ Personal tool for one Mac: MacBook Air M4 (Mac16,13), macOS 27.3. No Xcode proje
 
 - The user asked for an ordinary window instead of a menu bar panel, with a switch to hide in the menu bar. The details below are Claude's choices.
 - "Hide in menu bar" off (default): Dock icon, no bulb. Closing the window quits the app; the service keeps working.
-- On: the window closes, the Dock icon goes away and a bulb appears in the menu bar. Clicking it opens the same window. The app then starts without a window, unless the service has to be installed or updated.
+- On: the Dock icon goes away and a bulb appears in the menu bar. The window stays open until the user closes it (asked for by the user); then the app keeps running, and clicking the bulb opens the same window. The app then starts without a window, unless the service has to be installed or updated.
 - Opening the app again always shows the window, even if the bulb does not fit in the menu bar.
+- Only one copy runs: a second one from another folder shows the window of the first and quits.
 - The Quit button is in the window only when hidden in the menu bar. Otherwise close the window or press Cmd-Q.
 - Icon (the user asked for one in the style of the other Dock icons): dark rounded tile, silver MagSafe connector, glowing green LED. It does not change with the style.
 - The setting is `hideInMenuBar` in the `local.magsafe-led.app` defaults.
@@ -44,8 +45,9 @@ Personal tool for one Mac: MacBook Air M4 (Mac16,13), macOS 27.3. No Xcode proje
 | `app/make-icon.swift` | Draws the icon. Not part of `install.sh`, see "Working on it" |
 | `app/local.magsafe-led.plist` | LaunchDaemon: starts at boot, restarts after a crash |
 | `app/install-service.sh` | Root installer, bundled in the app: `install-service.sh <user>` |
-| `install.sh` | Builds the app into `build/`, copies it to `/Applications`, opens it. No sudo |
-| `test.sh` | Logic tests with a simulated LED. No root, does not touch the real service. Four groups in parallel, about 15 s; one group: `./test.sh color` (or `dark`, `app`, `cli`) |
+| `install.sh` | Builds the app in `build/`, moves it to `/Applications`, opens it. No sudo |
+| `test.sh` | Logic tests with a simulated LED, and a test of the app window. No root, does not touch the real service, LED or settings. Five groups in parallel, about 15 s; one group: `./test.sh color` (or `dark`, `app`, `cli`, `window`). In `window` a test window and a bulb show up for a few seconds |
+| `app/window-test.swift` | Steps of the `window` group. `test.sh` adds it to a copy of `MagsafeLED.swift`; not part of the app |
 | `uninstall.sh` | Removes app and service (sudo). Does not remove the Claude Code hooks or the app's defaults |
 
 ## How it works
@@ -86,7 +88,7 @@ In `~/.claude/settings.json`, for all projects. Each one runs `/usr/local/bin/ma
 ## Working on it
 
 ```bash
-./test.sh       # after any change to magsafe-led.c
+./test.sh       # after any change to magsafe-led.c or MagsafeLED.swift
 ./install.sh    # rebuild, install and reopen the app
 magsafe-led status                 # style and real LED value
 magsafe-led style color            # or: dark
@@ -103,8 +105,9 @@ magsafe-led blink                  # test the blinking
   ```bash
   swift app/make-icon.swift /tmp/AppIcon.iconset && iconutil -c icns /tmp/AppIcon.iconset -o app/AppIcon.icns
   ```
-- Computer use did not find this app by name or bundle id. To check the UI, build a scratch copy of `MagsafeLED.swift` with a self-test in an `AppDelegate` extension in the same file: change `model.hidesInMenuBar`, call `statusItem!.button!.performClick(nil)`, print the window and Dock state, save the window with `cacheDisplay` into a PNG. As a plain binary it has its own defaults (named after the binary) and never offers a service update. If the test switches the style, also change `statePath` and the notification names, otherwise it changes the real LED.
-- If `test.sh` fails because some text to replace is missing, a path or a function signature in `magsafe-led.c` changed: update the replacements at the top of `test.sh`.
+- Computer use did not find this app by name or bundle id. To check window behavior, add steps to `app/window-test.swift` and update the number of checks in `test.sh`. To check how it looks, save the window with `cacheDisplay` into a PNG in a scratch copy of the test. The test app has its own bundle id, settings, state file and notification names, so it does not change the real LED.
+- If `test.sh` fails because some text to replace is missing, that text changed in `magsafe-led.c` or `MagsafeLED.swift`: update the replacements in `test.sh`.
+- `install.sh` has to wait until the old app is gone: a new one that finds it running would quit.
 - macOS `sed` has no `\b`.
 - Do not name a C type `Style`: MacTypes.h already has one.
 

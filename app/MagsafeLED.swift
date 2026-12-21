@@ -220,6 +220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var subscriptions = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if handOverToRunningCopy() { return }
         NSApp.mainMenu = makeMenu()
 
         window = NSWindow(contentViewController: NSHostingController(rootView: PanelView(model: model)))
@@ -239,13 +240,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in
                 self?.applyPlacement(inMenuBar: $0)
-                if $0 { self?.window.close() } else { self?.showWindow() }
+                // Changing the Dock icon can send the window to the back. Only the user closes it.
+                self?.showWindow()
             }
             .store(in: &subscriptions)
 
         applyPlacement(inMenuBar: model.hidesInMenuBar)
         // In the menu bar start quietly, unless the service needs the user.
         if !model.hidesInMenuBar || !model.installed || model.needsUpdate { showWindow() }
+    }
+
+    /// macOS allows two copies of the app in different folders to run at once, each with its own bulb.
+    /// If another one already runs, shows its window and quits this one.
+    private func handOverToRunningCopy() -> Bool {
+        guard let id = Bundle.main.bundleIdentifier,
+              let url = NSRunningApplication.runningApplications(withBundleIdentifier: id)
+                  .first(where: { $0 != .current && !$0.isTerminated })?.bundleURL
+        else { return false }
+        NSWorkspace.shared.openApplication(at: url, configuration: .init()) { _, _ in exit(0) }
+        return true
     }
 
     /// The service works on its own, so without a menu bar icon there is no reason to keep running.

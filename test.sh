@@ -1,13 +1,14 @@
 #!/bin/bash
 # Tests the service logic without root and without touching the real LED or service:
 # builds magsafe-led.c with simulated LED access, its own paths and notification names.
+# The window group tests the app itself in the same way; its window shows up for a few seconds.
 # The groups run at the same time, each with its own service. Takes about 15 seconds.
-# One group: ./test.sh color|dark|app|cli
+# One group: ./test.sh color|dark|app|cli|window
 set -euo pipefail
 cd "$(dirname "$0")"
 if [ $# -eq 0 ]; then
     PIDS=
-    for group in color dark app cli; do ./test.sh $group & PIDS="$PIDS $!"; done
+    for group in color dark app cli window; do ./test.sh $group & PIDS="$PIDS $!"; done
     FAILED=0
     for pid in $PIDS; do wait "$pid" || FAILED=1; done
     exit $FAILED
@@ -16,6 +17,39 @@ GROUP=$1
 T=$(mktemp -d "${TMPDIR:-/tmp}/magsafe-led-test.XXXXXX")
 mkdir "$T/run"
 printf '0 2\n' > "$T/state" # format of earlier versions, means "color"
+
+if [ "$GROUP" = window ]; then
+    # Own bundle id, settings, state file and notification names.
+    ID=local.magsafe-led.window-test
+    python3 - "$T" <<'PY'
+import sys
+t = sys.argv[1]
+s = open('app/MagsafeLED.swift').read()
+def swap(a, b):
+    global s
+    assert a in s, a
+    s = s.replace(a, b)
+swap('"local.magsafe-led.', '"test-window.magsafe-led.')
+swap('"/Library/Application Support/MagsafeLED/state"', f'"{t}/state"')
+swap('        applyPlacement(inMenuBar: model.hidesInMenuBar)\n',
+     '        applyPlacement(inMenuBar: model.hidesInMenuBar)\n        if CommandLine.arguments.count > 1 { runWindowTest() }\n')
+open(t + '/test.swift', 'w').write(s + open('app/window-test.swift').read())
+PY
+    BIN="Test.app/Contents/MacOS/MagsafeLED"
+    mkdir -p "$T/one/Test.app/Contents/MacOS" "$T/two"
+    sed "s/local.magsafe-led.app/$ID/" app/Info.plist > "$T/one/Test.app/Contents/Info.plist"
+    swiftc -parse-as-library -import-objc-header app/Bridging.h -target arm64-apple-macos14.0 "$T/test.swift" -o "$T/one/$BIN"
+    cp -R "$T/one/Test.app" "$T/two/"
+    defaults delete $ID >/dev/null 2>&1 || true
+    CODE=0
+    "$T/one/$BIN" "$T/two/$BIN" > "$T/log" 2> "$T/errors" || CODE=$?
+    cat "$T/log"
+    defaults delete $ID >/dev/null 2>&1 || true
+    # All 7 checks have to be there: a crash in the middle is a failure too.
+    [ $CODE -eq 0 ] && [ "$(grep -c '^ok' "$T/log")" -eq 7 ] && ! grep -q '^FAIL' "$T/log" || { cat "$T/errors"; echo "FAIL  window group (exit code $CODE)"; exit 1; }
+    echo "ok    window: closing it quits the app"
+    exit 0
+fi
 
 python3 - "$T" "$GROUP" <<'PY'
 import re, sys
@@ -106,6 +140,6 @@ cli)
     [ "$(cat "$T/state")" = co ] || { echo "FAIL  switching the style lost the option"; FAILED=1; }
     check "option: CLI opens, then quits"      "3 1" 9.5 fake_claude "$T/fake-cli-cli/versions/1.2.3"
     ;;
-*)  echo "groups: color | dark | app | cli"; FAILED=1 ;;
+*)  echo "groups: color | dark | app | cli | window"; FAILED=1 ;;
 esac
 exit $FAILED
