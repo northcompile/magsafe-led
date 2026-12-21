@@ -211,11 +211,8 @@ struct PanelView: View {
             SwitchRow(title: "Show in menu bar", isOn: $model.hidesInMenuBar)
             SwitchRow(title: "Open at login", isOn: Binding(
                 get: { model.opensAtLogin }, set: { model.setOpensAtLogin($0) }))
-            // Closing the window does not quit the app then.
-            if model.hidesInMenuBar {
-                Button("Quit") { NSApp.terminate(nil) }
-                    .buttonStyle(.plain).foregroundStyle(.secondary)
-            }
+            Button("Quit") { NSApp.terminate(nil) }
+                .buttonStyle(.plain).foregroundStyle(.secondary)
         }
         .padding(20)
         .frame(width: 320)

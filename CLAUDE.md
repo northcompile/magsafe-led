@@ -31,7 +31,7 @@ Personal tool for one Mac: MacBook Air M4 (Mac16,13), macOS 27.3. No Xcode proje
 - On: a bulb appears in the menu bar. The window stays open until the user closes it (asked for by the user); then the app keeps running, and clicking the bulb opens the same window. The Dock icon is there while the window is open, also when it is minimized, and goes away only when the window is closed or the app quits (asked for by the user). Opening the app always shows the window (asked for by the user). Only a start at login has no window, unless the service has to be installed or updated.
 - Opening the app again always shows the window, even if the bulb does not fit in the menu bar.
 - Only one copy runs: a second one from another folder shows the window of the first and quits.
-- The Quit button is in the window only when "Show in menu bar" is on. Otherwise close the window or press Cmd-Q.
+- The Quit button is always in the window, also when "Show in menu bar" is off (asked for by the user).
 - Icon (the user asked for the flat look of the connector in `docs/how-it-works.png`, but with a green glow): dark rounded tile, silver MagSafe connector, glowing green LED. It does not change with the style.
 - The setting is `hideInMenuBar` in the `local.magsafe-led.app` defaults.
 
