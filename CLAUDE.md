@@ -1,0 +1,119 @@
+# MagSafe LED
+
+A small macOS app that controls the MagSafe connector LED and uses it to show what Claude Code is doing.
+Personal tool for one Mac: MacBook Air M4 (Mac16,13), macOS 27.3. No Xcode project, no dependencies. Git repository, hosted on GitHub.
+
+## Language
+
+- Talk to the user in **Russian**.
+- Everything in the project is **English**: UI, scripts, code comments, docs.
+
+## Behavior (decided by the user, do not change without asking)
+
+| Style | Idle | Claude is working | Claude finished |
+|---|---|---|---|
+| **Color** | green | orange, steady | green again |
+| **Dark** | off | off | blinks green 4 times a second for 10 s, then off |
+
+- Color forces green even while the battery charges. Apple's orange would look the same as "Claude is working".
+- Checkbox under Color, "Turn off when Claude is not open" (off by default): the LED is off instead of green while neither the Claude app nor `claude` in a terminal runs. A closed window does not count as quitting. A working session is always orange.
+- Several sessions: Color stays orange while at least one works. Dark blinks after each one that finishes.
+- Interrupted, failed or closed session: Color returns to green, Dark does not blink.
+- A new prompt stops the blinking. A tool call in another session does not. Switching the style stops it too.
+- There are only these two styles. The old on/off switch and the "no signal", "blink" and "status" styles were removed on purpose.
+
+## App window
+
+- The user asked for an ordinary window instead of a menu bar panel, with a switch to hide in the menu bar. The details below are Claude's choices.
+- "Hide in menu bar" off (default): Dock icon, no bulb. Closing the window quits the app; the service keeps working.
+- On: the window closes, the Dock icon goes away and a bulb appears in the menu bar. Clicking it opens the same window. The app then starts without a window, unless the service has to be installed or updated.
+- Opening the app again always shows the window, even if the bulb does not fit in the menu bar.
+- The Quit button is in the window only when hidden in the menu bar. Otherwise close the window or press Cmd-Q.
+- Icon (the user asked for one in the style of the other Dock icons): dark rounded tile, silver MagSafe connector, glowing green LED. It does not change with the style.
+- The setting is `hideInMenuBar` in the `local.magsafe-led.app` defaults.
+
+## Parts
+
+| File | What it is |
+|---|---|
+| `magsafe-led.c` | One binary: root daemon (`magsafe-led daemon`) and command-line tool |
+| `app/MagsafeLED.swift` | Window app (SwiftUI content, AppKit window and menu bar icon): style picker, install/update button, "Hide in menu bar", "Open at login" |
+| `app/Bridging.h` | Gives Swift access to `notify.h` |
+| `app/Info.plist` | App bundle info. `LSUIElement` is on so the Dock icon never flashes when hidden; the app shows it itself |
+| `app/AppIcon.icns` | App icon, a generated file: do not edit by hand |
+| `app/make-icon.swift` | Draws the icon. Not part of `install.sh`, see "Working on it" |
+| `app/local.magsafe-led.plist` | LaunchDaemon: starts at boot, restarts after a crash |
+| `app/install-service.sh` | Root installer, bundled in the app: `install-service.sh <user>` |
+| `install.sh` | Builds the app into `build/`, copies it to `/Applications`, opens it. No sudo |
+| `test.sh` | Logic tests with a simulated LED. No root, does not touch the real service. Four groups in parallel, about 15 s; one group: `./test.sh color` (or `dark`, `app`, `cli`) |
+| `uninstall.sh` | Removes app and service (sudo). Does not remove the Claude Code hooks or the app's defaults |
+
+## How it works
+
+```
+Claude Code hook -> magsafe-led claude-start|stop|end -> file in /var/run/magsafe-led + Darwin notification
+app              -> state file + Darwin notification
+                                  daemon (root) -> SMC key ACLC -> LED
+```
+
+- **LED:** SMC key `ACLC`, one byte: 0 = macOS decides, 1 = off, 3 = green, 4 = orange. Anyone can read it, only root can write it. Undocumented by Apple. 1, 3 and 4 were confirmed on this Mac, 0 was not.
+- **Daemon:** applies the LED on notifications, power source changes, before sleep and on wake. Every 3 s it checks that macOS has not changed the LED and that working sessions are still alive. On SIGTERM it writes 0. It does not run during sleep.
+- **Is Claude open:** the daemon looks at the paths of all processes (`claude_open`): a program named `Claude` or `claude`, or one in `/claude/versions/` (the terminal tool is a link to a file named after its version). Only done when the checkbox is on and nothing works; noticed within about 4 s. An npm install of Claude Code runs as `node` and would not be found; this Mac has the native one.
+- **Notifications:** `local.magsafe-led.changed`, `.blink`, `.blink-stop`.
+- **Sessions:** `/var/run/magsafe-led/<session_id>` exists while a session works. It holds the pid of Claude, so a crashed Claude is noticed. macOS clears the folder at boot. The session id comes from the hook's JSON on stdin.
+
+Installed files:
+
+- `/Applications/MagSafe LED.app`
+- `/Library/PrivilegedHelperTools/magsafe-led`, linked from `/usr/local/bin/magsafe-led`
+- `/Library/LaunchDaemons/local.magsafe-led.plist`
+- `/Library/Application Support/MagsafeLED/state`: `c` (Color) or `d` (Dark), then `o` if the checkbox is on (kept while Dark is chosen). The file belongs to the user, so switching needs no password; its folder belongs to root, so write it in place, never atomically. The older format `0 2` is still understood.
+- `/var/log/magsafe-led.log`: errors only, normally empty
+
+## Claude Code hooks
+
+In `~/.claude/settings.json`, for all projects. Each one runs `/usr/local/bin/magsafe-led claude-<event> >/dev/null 2>&1 || true`.
+
+| Hook | Event |
+|---|---|
+| `UserPromptSubmit`, `PreToolUse` | `start` |
+| `Stop` | `stop` |
+| `StopFailure`, `Interrupt`, `SessionEnd` | `end` |
+
+- Keep `|| true`. Exit code 2 from a hook blocks Claude, and the tool returns 2 for commands it does not know (for example when the installed service is older).
+- `PreToolUse` is there for turns that continue without a new prompt.
+
+## Working on it
+
+```bash
+./test.sh       # after any change to magsafe-led.c
+./install.sh    # rebuild, install and reopen the app
+magsafe-led status                 # style and real LED value
+magsafe-led style color            # or: dark
+magsafe-led blink                  # test the blinking
+```
+
+- **`install.sh` does not update the running service.** If `magsafe-led.c` changed, the user has to click "Update Service" in the app window and type the password. Claude cannot do this: there is no passwordless sudo. The app offers the update when its bundled binary differs from the installed one.
+- Is the service current?
+  ```bash
+  cmp /Library/PrivilegedHelperTools/magsafe-led "/Applications/MagSafe LED.app/Contents/Resources/magsafe-led" && echo current
+  ```
+- To see the real LED over time, run `magsafe-led status` in a loop into a log file. The "finished" state only appears after Claude's answer ends, so start the loop in the background with `nohup` and read the log in the next turn.
+- To change the icon, edit `app/make-icon.swift`, then run this and `./install.sh`. If the Dock keeps the old picture, `killall Dock`.
+  ```bash
+  swift app/make-icon.swift /tmp/AppIcon.iconset && iconutil -c icns /tmp/AppIcon.iconset -o app/AppIcon.icns
+  ```
+- Computer use did not find this app by name or bundle id. To check the UI, build a scratch copy of `MagsafeLED.swift` with a self-test in an `AppDelegate` extension in the same file: change `model.hidesInMenuBar`, call `statusItem!.button!.performClick(nil)`, print the window and Dock state, save the window with `cacheDisplay` into a PNG. As a plain binary it has its own defaults (named after the binary) and never offers a service update. If the test switches the style, also change `statePath` and the notification names, otherwise it changes the real LED.
+- If `test.sh` fails because some text to replace is missing, a path or a function signature in `magsafe-led.c` changed: update the replacements at the top of `test.sh`.
+- macOS `sed` has no `\b`.
+- Do not name a C type `Style`: MacTypes.h already has one.
+
+## Not checked yet
+
+- How the LED behaves with the lid closed and right after a reboot.
+- "Open at login" with the window app, in both modes. With "Hide in menu bar" off the window is expected to open at every login.
+- Whether 4 blinks a second look distinct on the real LED or blur together. If they blur, lower the rate with `BLINK_COUNT` and `BLINK_HALF_MS`, and update `test.sh` and the text in the app.
+
+## Ideas the user has seen but not asked for
+
+Orange signal when Claude waits for permission, signals only after long tasks, `led-run <command>` for terminal commands, night schedule.

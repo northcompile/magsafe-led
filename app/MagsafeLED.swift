@@ -1,0 +1,317 @@
+import Combine
+import ServiceManagement
+import SwiftUI
+
+private let statePath = "/Library/Application Support/MagsafeLED/state"
+private let servicePath = "/Library/PrivilegedHelperTools/magsafe-led"
+private let changedNotification = "local.magsafe-led.changed"
+private let blinkStopNotification = "local.magsafe-led.blink-stop"
+private let menuBarKey = "hideInMenuBar"
+
+/// Raw values are the letters stored in the state file.
+enum LEDStyle: String, CaseIterable {
+    case color = "c", dark = "d"
+
+    init(fileContents: String) {
+        // Earlier versions stored "<mode> <style>", where style 2 was the colored one.
+        self = LEDStyle(rawValue: String(fileContents.prefix(1)))
+            ?? (fileContents.dropFirst(2).first == "2" ? .color : .dark)
+    }
+
+    var title: String {
+        switch self {
+        case .color: "Color"
+        case .dark: "Dark"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .color: "Green.\nOrange while Claude is working."
+        case .dark: "Always off.\nBlinks green for 10 seconds when Claude finishes."
+        }
+    }
+}
+
+@MainActor
+final class LEDModel: ObservableObject {
+    @Published private(set) var installed = false
+    @Published private(set) var needsUpdate = false
+    @Published private(set) var style = LEDStyle.dark
+    /// Color style only: LED off while Claude is not open.
+    @Published private(set) var offWhenClosed = false
+    @Published private(set) var installing = false
+    @Published private(set) var opensAtLogin = false
+    /// On: no Dock icon, the app stays in the menu bar. Off: an ordinary window app.
+    @Published var hidesInMenuBar = UserDefaults.standard.bool(forKey: menuBarKey) {
+        didSet { UserDefaults.standard.set(hidesInMenuBar, forKey: menuBarKey) }
+    }
+    @Published var error: String?
+
+    init() {
+        refresh()
+        // Also follows changes made with the command-line tool.
+        var token: Int32 = 0
+        notify_register_dispatch(changedNotification, &token, .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+    }
+
+    func refresh() {
+        let state = try? String(contentsOfFile: statePath, encoding: .utf8)
+        installed = state != nil
+        if installed, let bundled = Bundle.main.path(forResource: "magsafe-led", ofType: nil) {
+            needsUpdate = !FileManager.default.contentsEqual(atPath: bundled, andPath: servicePath)
+        }
+        style = LEDStyle(fileContents: state ?? "")
+        offWhenClosed = state?.dropFirst().first == "o"
+        opensAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    func setStyle(_ style: LEDStyle) { save(style, offWhenClosed: offWhenClosed) }
+
+    func setOffWhenClosed(_ on: Bool) { save(style, offWhenClosed: on) }
+
+    private func save(_ style: LEDStyle, offWhenClosed: Bool) {
+        error = nil
+        do {
+            // Written in place: the folder belongs to root, and the service may read at any moment.
+            let file = try FileHandle(forWritingTo: URL(fileURLWithPath: statePath))
+            defer { try? file.close() }
+            let data = Data("\(style.rawValue)\(offWhenClosed ? "o" : "")\n".utf8)
+            try file.write(contentsOf: data)
+            try file.truncate(atOffset: UInt64(data.count))
+            notify_post(blinkStopNotification)
+            notify_post(changedNotification)
+        } catch {
+            self.error = "Could not save the setting: \(error.localizedDescription)"
+        }
+        refresh()
+    }
+
+    func setOpensAtLogin(_ on: Bool) {
+        error = nil
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            self.error = "Could not change the login item: \(error.localizedDescription)"
+        }
+        refresh()
+    }
+
+    /// Runs the bundled installer; macOS shows its own password dialog.
+    func install() {
+        guard let script = Bundle.main.path(forResource: "install-service", ofType: "sh") else { return }
+        error = nil
+        installing = true
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = [
+            "-e", "on run argv",
+            "-e", "do shell script \"/bin/bash \" & quoted form of item 1 of argv & \" \" & quoted form of item 2 of argv with administrator privileges",
+            "-e", "end run",
+            script, NSUserName(),
+        ]
+        let errors = Pipe()
+        process.standardError = errors
+        process.standardOutput = FileHandle.nullDevice
+        process.terminationHandler = { process in
+            let message = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            let failed = process.terminationStatus != 0
+            Task { @MainActor in
+                self.installing = false
+                // -128: the user pressed Cancel.
+                if failed && !message.contains("-128") { self.error = message }
+                self.refresh()
+            }
+        }
+        do { try process.run() } catch {
+            installing = false
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+struct PanelView: View {
+    @ObservedObject var model: LEDModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if model.installed {
+                VStack(alignment: .leading, spacing: 6) {
+                    styleButton(.color)
+                    Toggle("Turn off when Claude is not open", isOn: Binding(
+                        get: { model.offWhenClosed }, set: { model.setOffWhenClosed($0) }))
+                        .toggleStyle(.checkbox)
+                        .padding(.leading, 20)
+                        .padding(.bottom, 6)
+                        .disabled(model.style != .color)
+                    styleButton(.dark)
+                }
+                .disabled(model.needsUpdate)
+                if model.needsUpdate {
+                    Text("A new version of the service is available. macOS will ask for your password.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(model.installing ? "Updating…" : "Update Service") { model.install() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.installing)
+                }
+            } else {
+                Text("The background service has to be installed once. macOS will ask for your password.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(model.installing ? "Installing…" : "Install") { model.install() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.installing)
+            }
+            if let error = model.error {
+                Text(error).font(.caption).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Divider()
+            SwitchRow(title: "Hide in menu bar", isOn: $model.hidesInMenuBar)
+            SwitchRow(title: "Open at login", isOn: Binding(
+                get: { model.opensAtLogin }, set: { model.setOpensAtLogin($0) }))
+            // Without a Dock icon there is no other visible way to quit.
+            if model.hidesInMenuBar {
+                Button("Quit") { NSApp.terminate(nil) }
+                    .buttonStyle(.plain).foregroundStyle(.secondary)
+            }
+        }
+        .padding(20)
+        .frame(width: 320)
+    }
+
+    /// One radio button. A single picker for both styles would leave no place for the checkbox between them.
+    private func styleButton(_ style: LEDStyle) -> some View {
+        Picker("MagSafe LED", selection: Binding<LEDStyle?>(
+            get: { model.style == style ? style : nil }, set: { if let new = $0 { model.setStyle(new) } })) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(style.title)
+                Text(style.detail).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .tag(LEDStyle?.some(style))
+        }
+        .pickerStyle(.radioGroup)
+        .labelsHidden()
+    }
+}
+
+struct SwitchRow: View {
+    let title: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Toggle(title, isOn: $isOn).toggleStyle(.switch).controlSize(.small).labelsHidden()
+        }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private let model = LEDModel()
+    private var window: NSWindow!
+    private var statusItem: NSStatusItem?
+    private var subscriptions = Set<AnyCancellable>()
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.mainMenu = makeMenu()
+
+        window = NSWindow(contentViewController: NSHostingController(rootView: PanelView(model: model)))
+        window.title = "MagSafe LED"
+        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.isReleasedWhenClosed = false
+        window.collectionBehavior.insert(.moveToActiveSpace)
+        window.delegate = self
+        window.center()
+        window.setFrameAutosaveName("main")
+
+        // @Published reports the new value before it is stored, so use the values passed in.
+        model.$installed.combineLatest(model.$style)
+            .sink { [weak self] in self?.updateIcon(installed: $0, style: $1) }
+            .store(in: &subscriptions)
+        model.$hidesInMenuBar.dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in
+                self?.applyPlacement(inMenuBar: $0)
+                if $0 { self?.window.close() } else { self?.showWindow() }
+            }
+            .store(in: &subscriptions)
+
+        applyPlacement(inMenuBar: model.hidesInMenuBar)
+        // In the menu bar start quietly, unless the service needs the user.
+        if !model.hidesInMenuBar || !model.installed || model.needsUpdate { showWindow() }
+    }
+
+    /// The service works on its own, so without a menu bar icon there is no reason to keep running.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        !model.hidesInMenuBar
+    }
+
+    /// The app was opened again, or its Dock icon was clicked.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        showWindow()
+        return false
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) { model.refresh() }
+
+    private func applyPlacement(inMenuBar: Bool) {
+        if inMenuBar, statusItem == nil {
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            item.button?.target = self
+            item.button?.action = #selector(showWindow)
+            statusItem = item
+            updateIcon(installed: model.installed, style: model.style)
+        } else if !inMenuBar, let item = statusItem {
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+        }
+        // Info.plist has LSUIElement, so the Dock icon never flashes when starting in the menu bar.
+        NSApp.setActivationPolicy(inMenuBar ? .accessory : .regular)
+    }
+
+    private func updateIcon(installed: Bool, style: LEDStyle) {
+        let name = installed && style == .dark ? "lightbulb.slash" : "lightbulb"
+        statusItem?.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: "MagSafe LED")
+    }
+
+    @objc private func showWindow() {
+        NSApp.activate(ignoringOtherApps: true)
+        window.deminiaturize(nil)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private func makeMenu() -> NSMenu {
+        let app = NSMenu()
+        app.addItem(withTitle: "Hide MagSafe LED", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Quit MagSafe LED", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let window = NSMenu(title: "Window")
+        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let main = NSMenu()
+        for menu in [app, window] {
+            let item = NSMenuItem()
+            item.submenu = menu
+            main.addItem(item)
+        }
+        return main
+    }
+}
+
+@main
+struct MagsafeLEDApp {
+    @MainActor
+    static func main() {
+        let delegate = AppDelegate()
+        NSApplication.shared.delegate = delegate
+        // The delegate is a weak reference: keep it alive while the app runs.
+        withExtendedLifetime(delegate) { NSApplication.shared.run() }
+    }
+}
