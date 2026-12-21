@@ -88,3 +88,7 @@ Remove the hooks from `~/.claude/settings.json` yourself. The app's own preferen
 ## Development
 
 Run `./test.sh` after any change to `magsafe-led.c`. It uses a simulated LED and needs no root. See [CLAUDE.md](CLAUDE.md) for how everything works.
+
+## License
+
+[MIT](LICENSE)
