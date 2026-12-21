@@ -48,7 +48,7 @@ final class LEDModel: ObservableObject {
     @Published private(set) var claudeConnected = false
     @Published private(set) var installing = false
     @Published private(set) var opensAtLogin = false
-    /// On: no Dock icon, the app stays in the menu bar. Off: an ordinary window app.
+    /// On: a bulb in the menu bar, and the app keeps running without a window. Off: closing the window quits.
     @Published var hidesInMenuBar = UserDefaults.standard.bool(forKey: menuBarKey) {
         didSet { UserDefaults.standard.set(hidesInMenuBar, forKey: menuBarKey) }
     }
@@ -211,7 +211,7 @@ struct PanelView: View {
             SwitchRow(title: "Show in menu bar", isOn: $model.hidesInMenuBar)
             SwitchRow(title: "Open at login", isOn: Binding(
                 get: { model.opensAtLogin }, set: { model.setOpensAtLogin($0) }))
-            // Without a Dock icon there is no other visible way to quit.
+            // Closing the window does not quit the app then.
             if model.hidesInMenuBar {
                 Button("Quit") { NSApp.terminate(nil) }
                     .buttonStyle(.plain).foregroundStyle(.secondary)
@@ -292,11 +292,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             .store(in: &subscriptions)
         model.$hidesInMenuBar.dropFirst()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] in
-                self?.applyPlacement(inMenuBar: $0)
-                // Changing the Dock icon can send the window to the back. Only the user closes it.
-                self?.showWindow()
-            }
+            .sink { [weak self] in self?.applyPlacement(inMenuBar: $0) }
             .store(in: &subscriptions)
 
         applyPlacement(inMenuBar: model.hidesInMenuBar)
@@ -335,6 +331,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowDidBecomeKey(_ notification: Notification) { model.refresh() }
 
+    /// The Dock icon belongs to the window: it goes away only when the window is closed or the app quits.
+    func windowWillClose(_ notification: Notification) {
+        if model.hidesInMenuBar { NSApp.setActivationPolicy(.accessory) }
+    }
+
     private func applyPlacement(inMenuBar: Bool) {
         if inMenuBar, statusItem == nil {
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -346,8 +347,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NSStatusBar.system.removeStatusItem(item)
             statusItem = nil
         }
-        // Info.plist has LSUIElement, so the Dock icon never flashes when starting in the menu bar.
-        NSApp.setActivationPolicy(inMenuBar ? .accessory : .regular)
     }
 
     private func updateIcon(installed: Bool, style: LEDStyle) {
@@ -356,6 +355,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func showWindow() {
+        // Info.plist has LSUIElement, so there is no Dock icon until the window opens.
+        NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         window.deminiaturize(nil)
         window.makeKeyAndOrderFront(nil)

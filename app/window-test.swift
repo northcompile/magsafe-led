@@ -3,7 +3,8 @@
 extension AppDelegate {
     private func check(_ name: String, window visible: Bool, menuBar: Bool) {
         let ok = window.isVisible == visible && (statusItem != nil) == menuBar
-            && (NSApp.activationPolicy() == .accessory) == menuBar
+            // The Dock icon is there exactly while the window is open.
+            && (NSApp.activationPolicy() == .regular) == visible
         print(ok ? "ok   " : "FAIL ", "window: \(name)")
     }
 
@@ -145,7 +146,7 @@ extension AppDelegate {
             testHooks()
             model.hidesInMenuBar = true
             await pause()
-            check("stays open when hidden in the menu bar", window: true, menuBar: true)
+            check("stays open with its Dock icon when shown in the menu bar", window: true, menuBar: true)
             window.performClose(nil)
             await pause()
             check("closed by the user, app keeps running", window: false, menuBar: true)

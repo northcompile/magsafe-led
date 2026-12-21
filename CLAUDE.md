@@ -28,10 +28,10 @@ Personal tool for one Mac: MacBook Air M4 (Mac16,13), macOS 27.3. No Xcode proje
 
 - The user asked for an ordinary window instead of a menu bar panel, with a switch to hide in the menu bar. The details below are Claude's choices.
 - "Show in menu bar" (called "Hide in menu bar" before; the user read that the wrong way round) off (default): Dock icon, no bulb. Closing the window quits the app; the service keeps working.
-- On: the Dock icon goes away and a bulb appears in the menu bar. The window stays open until the user closes it (asked for by the user); then the app keeps running, and clicking the bulb opens the same window. Opening the app always shows the window (asked for by the user). Only a start at login has no window, unless the service has to be installed or updated.
+- On: a bulb appears in the menu bar. The window stays open until the user closes it (asked for by the user); then the app keeps running, and clicking the bulb opens the same window. The Dock icon is there while the window is open, also when it is minimized, and goes away only when the window is closed or the app quits (asked for by the user). Opening the app always shows the window (asked for by the user). Only a start at login has no window, unless the service has to be installed or updated.
 - Opening the app again always shows the window, even if the bulb does not fit in the menu bar.
 - Only one copy runs: a second one from another folder shows the window of the first and quits.
-- The Quit button is in the window only when hidden in the menu bar. Otherwise close the window or press Cmd-Q.
+- The Quit button is in the window only when "Show in menu bar" is on. Otherwise close the window or press Cmd-Q.
 - Icon (the user asked for the flat look of the connector in `docs/how-it-works.png`, but with a green glow): dark rounded tile, silver MagSafe connector, glowing green LED. It does not change with the style.
 - The setting is `hideInMenuBar` in the `local.magsafe-led.app` defaults.
 
@@ -43,7 +43,7 @@ Personal tool for one Mac: MacBook Air M4 (Mac16,13), macOS 27.3. No Xcode proje
 | `app/MagsafeLED.swift` | Window app (SwiftUI content, AppKit window and menu bar icon): style picker, install/update button, "Show in menu bar", "Open at login" |
 | `app/ClaudeHooks.swift` | Adds the hooks to `~/.claude/settings.json` and removes them, for the "Connect Claude Code" button |
 | `app/Bridging.h` | Gives Swift access to `notify.h` |
-| `app/Info.plist` | App bundle info. `LSUIElement` is on so the Dock icon never flashes when hidden; the app shows it itself |
+| `app/Info.plist` | App bundle info. `LSUIElement` is on so the Dock icon never flashes at a start without a window; the app shows it together with the window |
 | `app/AppIcon.icns` | App icon, a generated file: do not edit by hand |
 | `app/make-icon.swift` | Draws the icon. Not part of `install.sh`, see "Working on it" |
 | `app/local.magsafe-led.plist` | LaunchDaemon: starts at boot, restarts after a crash |
