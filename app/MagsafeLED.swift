@@ -279,6 +279,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var closedByWindow = false
     private var subscriptions = Set<AnyCancellable>()
 
+    /// Info.plist has LSUIElement, so there is no Dock icon until the window opens. The app needs it this early:
+    /// later, macOS would leave a full screen app for the desktop, but the window would stay behind.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        if !startsWithoutWindow() { NSApp.setActivationPolicy(.regular) }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         if handOverToRunningCopy() { return }
         model.setActive(true)
@@ -288,7 +294,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.title = "MagSafe LED"
         window.styleMask = [.titled, .closable, .miniaturizable]
         window.isReleasedWhenClosed = false
-        window.collectionBehavior.insert(.moveToActiveSpace)
         window.delegate = self
         window.center()
         window.setFrameAutosaveName("main")
@@ -303,8 +308,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             .store(in: &subscriptions)
 
         applyPlacement(inMenuBar: model.hidesInMenuBar)
-        // Start without a window only at login in the menu bar, unless the service needs the user.
-        if !(model.hidesInMenuBar && startedAtLogin()) || !model.installed || model.needsUpdate { showWindow() }
+        if startsWithoutWindow() { NSApp.setActivationPolicy(.accessory) } else { showWindow() }
+    }
+
+    /// Only at login in the menu bar, unless the service needs the user.
+    private func startsWithoutWindow() -> Bool {
+        model.hidesInMenuBar && startedAtLogin() && model.installed && !model.needsUpdate
     }
 
     /// macOS marks the "open application" event when it starts a login item. Valid only while the app finishes launching.
@@ -372,14 +381,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         statusItem?.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: "MagSafe LED")
     }
 
+    /// Like any Mac app, this one leaves a full screen app for the desktop, and the window opens there.
     @objc private func showWindow() {
-        // Info.plist has LSUIElement, so there is no Dock icon until the window opens.
+        let hadDockIcon = NSApp.activationPolicy() == .regular
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
-        window.deminiaturize(nil)
-        window.makeKeyAndOrderFront(nil)
-        // macOS may refuse to activate the app; the window must not stay behind the others.
-        window.orderFrontRegardless()
+        // With a new Dock icon macOS changes the desktop first. A window shown before that would stay behind.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (hadDockIcon ? 0 : 0.5)) { [weak self] in
+            self?.window.deminiaturize(nil)
+            self?.window.makeKeyAndOrderFront(nil)
+            // macOS may refuse to activate the app; the window must not stay behind the others.
+            self?.window.orderFrontRegardless()
+        }
     }
 
     private func makeMenu() -> NSMenu {
